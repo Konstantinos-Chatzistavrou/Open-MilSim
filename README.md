@@ -15,11 +15,11 @@ A realistic military simulation with persistent progression that does not punish
 
 ## Reference prototype
 
-`reference/gemini-prototype-r187.html` is a complete single file Three.js r187 prototype generated with Gemini (title "Operation Hunger: Frontier"). Open it in a browser to try it. It replaces an earlier partial excerpt.
+`reference/gemini-prototype-r187.html` is a complete single file Three.js r187 prototype generated with Gemini (title "Operation Hunger: Frontier", ballistics and physiology version). Open it in a browser to try it. Earlier versions are in the git history.
 
 Worth keeping from it:
 
 - The three layer split: data tables, a pure simulation core, a web adapter
-- Ballistics, anatomical health and the mobile touch controls
+- Ballistics (RK4, G1 and G7 drag, wind, Coriolis, spin drift), physiology (load carriage, blood loss, shock) and the mobile touch controls
 
 Not a base for the game, because it is built around things this project does not want: AI hostiles, a credit economy and a talent tree. Details and known bugs are in the notes.
