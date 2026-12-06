@@ -1,6 +1,6 @@
 # Open-MilSim
 
-Private. Concept stage. No playable build yet.
+Private. Concept stage. No game build yet.
 
 A realistic military simulation with persistent progression that does not punish newcomers.
 
@@ -11,21 +11,15 @@ A realistic military simulation with persistent progression that does not punish
 ## Docs
 
 - [docs/design.md](docs/design.md): goals, working direction, open questions
+- [docs/prototype-notes.md](docs/prototype-notes.md): what to keep from the prototype, known bugs, and where it conflicts with the design
 
 ## Reference prototype
 
-`reference/gemini-prototype-excerpt.html` is a partial export of a Gemini generated Three.js (WebGPU) prototype called "Operation Hunger: Frontier".
-
-It does not run as is. The export only contains the changed sections, and the 23 places where code was left out are marked `<!-- ... existing code ... -->`. The `<style>` and `<script>` tags, `gameLoop`, `buildRaidWorld` and the audio code are all missing.
+`reference/gemini-prototype-r187.html` is a complete single file Three.js r187 prototype generated with Gemini (title "Operation Hunger: Frontier"). Open it in a browser to try it. It replaces an earlier partial excerpt.
 
 Worth keeping from it:
 
-- Mobile touch scheme: left stick with sprint lock, right-half look zone, drag-to-aim fire button, lean and stance buttons
-- HUD layout: compass strip, vitals, tactical map and pack overlays
-- Quality tiers (pixel ratio and view distance) and persistent settings
+- The three layer split: data tables, a pure simulation core, a web adapter
+- Ballistics, anatomical health and the mobile touch controls
 
-Not a base for the game, because it is built around things this project does not want:
-
-- AI patrol contracts ("Eliminate Patrols")
-- A loot value economy and skill points (vertical progression)
-- A procedural 400 m x 400 m map with 20 minute raids
+Not a base for the game, because it is built around things this project does not want: AI hostiles, a credit economy and a talent tree. Details and known bugs are in the notes.

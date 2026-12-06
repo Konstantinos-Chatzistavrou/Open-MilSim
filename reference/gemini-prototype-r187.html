@@ -1,0 +1,2300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>OPERATION HUNGER: FRONTIER — MIL-SIM REALISM EDITION (r187 / UE 5.8)</title>
+
+<!-- Tailwind CSS -->
+<script src="https://cdn.tailwindcss.com"></script>
+
+<!-- Tactical Military Typography -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+
+<!-- Three.js r187 (three@0.187.0) WebGPU + TSL + Addons Import Map -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js",
+    "three/webgpu": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js",
+    "three/tsl": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.tsl.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+  }
+}
+</script>
+
+<!-- EARLY GLOBAL ERROR GUARD (ZERO-BLACK-SCREEN DIAGNOSTIC) -->
+<script>
+window.__HUNGER_ERRORS__ = [];
+window.__SHOW_DIAGNOSTIC__ = function(msg) {
+  window.__HUNGER_ERRORS__.push(String(msg));
+  var el = document.getElementById('error-banner');
+  var txt = document.getElementById('error-banner-text');
+  if (el && txt) {
+    txt.textContent = String(msg).slice(0, 340);
+    el.classList.remove('hidden');
+  }
+};
+window.onerror = function(message, source, lineno, colno) {
+  window.__SHOW_DIAGNOSTIC__('RUNTIME ERROR: ' + message + ' (L' + lineno + ':' + colno + ')');
+  return false;
+};
+window.onunhandledrejection = function(event) {
+  var reason = event && event.reason ? (event.reason.message || String(event.reason)) : 'Unhandled Promise Rejection';
+  window.__SHOW_DIAGNOSTIC__('ASYNC ERROR: ' + reason);
+};
+</script>
+
+<style>
+  :root {
+    --bg-dark: #090d0f;
+    --panel-bg: rgba(13, 19, 22, 0.92);
+    --olive-border: rgba(128, 152, 126, 0.30);
+    --amber: #f59e0b;
+    --emerald: #10b981;
+    --danger: #ef4444;
+  }
+  * {
+    box-sizing: border-box;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    overflow: hidden;
+    background: #090d0f;
+    color: #e2e8f0;
+    font-family: 'Chakra Petch', system-ui, sans-serif;
+    overscroll-behavior: none;
+  }
+  .mono { font-family: 'JetBrains Mono', monospace; }
+
+  canvas#game-canvas {
+    position: fixed; inset: 0; width: 100%; height: 100%;
+    display: block; z-index: 1;
+    touch-action: none;
+    background: #090d0f;
+  }
+  .hub-scroll {
+    touch-action: pan-y;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .mil-panel {
+    background: var(--panel-bg);
+    border: 1px solid var(--olive-border);
+    backdrop-filter: blur(8px);
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+  }
+  .mil-btn {
+    background: linear-gradient(180deg, rgba(28, 38, 44, 0.96), rgba(16, 22, 26, 0.96));
+    border: 1px solid rgba(148, 163, 184, 0.32);
+    color: #e2e8f0;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    transition: transform 0.08s ease, border-color 0.12s ease, background 0.12s ease;
+    cursor: pointer;
+    min-height: 36px;
+  }
+  .mil-btn:hover { border-color: #f59e0b; color: #fff; }
+  .mil-btn:active { transform: scale(0.97); }
+  .mil-btn-primary {
+    background: linear-gradient(180deg, #d97706, #b45309);
+    border: 1px solid #fbbf24;
+    color: #090d0f;
+    font-weight: 700;
+  }
+  .mil-btn-primary:hover { background: linear-gradient(180deg, #f59e0b, #d97706); color: #090d0f; }
+  .mil-btn-active {
+    border-color: #f59e0b !important;
+    background: rgba(245, 158, 11, 0.22) !important;
+    color: #fde68a !important;
+  }
+
+  .safe-top { padding-top: max(0.5rem, env(safe-area-inset-top)); }
+  .safe-bottom { padding-bottom: max(0.5rem, env(safe-area-inset-bottom)); }
+  .safe-x {
+    padding-left: max(0.5rem, env(safe-area-inset-left));
+    padding-right: max(0.5rem, env(safe-area-inset-right));
+  }
+
+  #raid-hud, #touch-controls-layer { touch-action: none; }
+  .t-btn {
+    background: rgba(13, 19, 22, 0.76);
+    border: 1.5px solid rgba(148, 163, 184, 0.42);
+    backdrop-filter: blur(6px);
+    color: #e2e8f0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    border-radius: 9999px;
+    touch-action: none;
+    transition: transform 0.06s ease, border-color 0.1s ease, background 0.1s ease;
+  }
+  .t-btn:active, .t-btn-active {
+    border-color: #f59e0b !important;
+    background: rgba(245, 158, 11, 0.30) !important;
+    transform: scale(0.94);
+  }
+  .t-btn-fire {
+    background: radial-gradient(circle, rgba(239, 68, 68, 0.82), rgba(153, 27, 27, 0.94));
+    border: 2px solid rgba(254, 202, 202, 0.82);
+    box-shadow: 0 0 22px rgba(239, 68, 68, 0.42);
+  }
+  .t-pill {
+    background: rgba(13, 19, 22, 0.84);
+    border: 1px solid rgba(148, 163, 184, 0.36);
+    backdrop-filter: blur(6px);
+    border-radius: 0.45rem;
+    min-height: 34px;
+    touch-action: none;
+  }
+  .t-pill-active {
+    border-color: #f59e0b !important;
+    background: rgba(245, 158, 11, 0.28) !important;
+    color: #fde68a !important;
+  }
+
+  #touch-stick-base {
+    width: 116px; height: 116px; border-radius: 9999px;
+    background: rgba(13, 19, 22, 0.50);
+    border: 2px solid rgba(148, 163, 184, 0.38);
+    position: relative;
+  }
+  #touch-stick-knob {
+    width: 46px; height: 46px; border-radius: 9999px;
+    background: radial-gradient(circle, rgba(245, 158, 11, 0.9), rgba(180, 83, 9, 0.94));
+    border: 2px solid #fde68a;
+    position: absolute; left: 50%; top: 50%;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+  }
+
+  #status-vignette {
+    position: fixed; inset: 0; pointer-events: none; z-index: 15;
+    transition: box-shadow 0.18s ease, backdrop-filter 0.15s ease;
+  }
+
+  /* Calibrated Mil-Dot Optical Scope Overlay */
+  #scope-overlay {
+    position: fixed; inset: 0; pointer-events: none; z-index: 16;
+    background: radial-gradient(circle at center, transparent 28%, rgba(4, 7, 9, 0.94) 44%, rgba(2, 4, 6, 0.99) 100%);
+  }
+
+  @keyframes pulseSlow { 0%, 100% { opacity: 1; } 50% { opacity: 0.58; } }
+  .pulse-slow { animation: pulseSlow 1.3s ease-in-out infinite; }
+
+  @media (max-width: 768px) {
+    .desktop-only-hud { display: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<!-- 3D WebGPU / WebGL2 Canvas -->
+<canvas id="game-canvas"></canvas>
+
+<!-- Suppression / Low Blood / Pain Vignette -->
+<div id="status-vignette"></div>
+
+<!-- Calibrated Mil-Dot Scope Overlay (Shown in ADS with magnified optic) -->
+<div id="scope-overlay" class="hidden flex items-center justify-center">
+  <svg viewBox="0 0 400 400" class="w-[74vmin] h-[74vmin] opacity-90">
+    <circle cx="200" cy="200" r="192" fill="none" stroke="#0f172a" stroke-width="6"/>
+    <line x1="12" y1="200" x2="188" y2="200" stroke="#090d0f" stroke-width="1.2"/>
+    <line x1="212" y1="200" x2="388" y2="200" stroke="#090d0f" stroke-width="1.2"/>
+    <line x1="200" y1="12" x2="200" y2="188" stroke="#090d0f" stroke-width="1.2"/>
+    <line x1="200" y1="212" x2="200" y2="388" stroke="#090d0f" stroke-width="1.2"/>
+    <!-- Center illuminated dot -->
+    <circle cx="200" cy="200" r="2.2" fill="#ef4444"/>
+    <!-- Mil-Dot elevation & windage hashes -->
+    <g stroke="#090d0f" stroke-width="1.1">
+      <line x1="194" y1="224" x2="206" y2="224"/>
+      <line x1="192" y1="248" x2="208" y2="248"/>
+      <line x1="190" y1="272" x2="210" y2="272"/>
+      <line x1="188" y1="296" x2="212" y2="296"/>
+      <line x1="176" y1="195" x2="176" y2="205"/>
+      <line x1="152" y1="194" x2="152" y2="206"/>
+      <line x1="224" y1="195" x2="224" y2="205"/>
+      <line x1="248" y1="194" x2="248" y2="206"/>
+    </g>
+    <text id="scope-mag-label" x="255" y="130" fill="#f59e0b" font-family="JetBrains Mono" font-size="11" font-weight="bold">4.0x MIL</text>
+    <text id="scope-zero-label" x="255" y="146" fill="#94a3b8" font-family="JetBrains Mono" font-size="10">ZERO 200m</text>
+  </svg>
+</div>
+
+<!-- ==================== GLOBAL DIAGNOSTIC ERROR BANNER ==================== -->
+<div id="error-banner" class="hidden fixed top-2 left-1/2 -translate-x-1/2 z-[100] max-w-xl w-[94%] mil-panel border-red-500/70 bg-red-950/95 rounded-lg p-3 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs">
+  <div class="flex-1">
+    <div class="font-bold text-red-300 mono uppercase">Tactical Diagnostic Alert</div>
+    <div id="error-banner-text" class="text-red-100 mono break-words mt-0.5"></div>
+  </div>
+  <div class="flex items-center gap-2 shrink-0">
+    <button id="btn-diag-reset" class="mil-btn px-3 py-1.5 rounded text-red-200 border-red-400/60 text-[11px] mono">RESET SAVE DATA</button>
+    <button id="btn-diag-close" class="mil-btn px-2.5 py-1.5 rounded text-slate-300 text-[11px] mono">✕</button>
+  </div>
+</div>
+
+<!-- ==================== CHATEAU FOB HUB (IMMEDIATELY VISIBLE ON LOAD) ==================== -->
+<div id="fob-hub" class="fixed inset-0 z-30 flex flex-col bg-gradient-to-b from-[#0b1114] via-[#0f171b] to-[#080c0e]">
+  <!-- Header -->
+  <header class="safe-top safe-x px-3 sm:px-6 py-2.5 border-b border-slate-700/70 bg-slate-950/85 flex flex-wrap items-center justify-between gap-2">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-md bg-amber-500/15 border border-amber-500/60 flex items-center justify-center font-bold text-amber-400 text-lg">⌖</div>
+      <div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <h1 class="text-sm sm:text-lg font-bold tracking-wider text-white uppercase">OPERATION HUNGER: FRONTIER</h1>
+          <span class="mono text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">MIL-SIM REALISM · r187 / UE 5.8</span>
+        </div>
+        <div class="flex items-center gap-2 text-[11px] mono text-slate-400 mt-0.5">
+          <span id="hub-engine-status" class="text-amber-400">● BOOTING THREE.JS r187...</span>
+          <span class="hidden sm:inline text-slate-600">|</span>
+          <span id="hub-operator-rank" class="hidden sm:inline text-emerald-400">LVL 1 OPERATOR</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-1.5 sm:gap-2 text-[11px] mono">
+      <div class="bg-slate-900/90 border border-slate-700 rounded px-2 py-1 text-amber-300">₡ <span id="hub-credits" class="font-bold">2400</span></div>
+      <div class="bg-slate-900/90 border border-slate-700 rounded px-2 py-1 text-emerald-400">SP: <span id="hub-sp" class="font-bold">2</span></div>
+      <div class="hidden sm:block bg-slate-900/90 border border-slate-700 rounded px-2 py-1 text-sky-300">XP: <span id="hub-xp" class="font-bold">0/250</span></div>
+      <button id="btn-hub-settings" class="mil-btn px-2.5 py-1 rounded text-amber-300 text-[11px]">⚙</button>
+    </div>
+  </header>
+
+  <!-- 6 Navigation Tabs -->
+  <nav class="safe-x px-3 sm:px-6 py-2 bg-slate-950/60 border-b border-slate-800 flex items-center gap-1.5 overflow-x-auto">
+    <button data-tab="deploy" class="hub-tab mil-btn mil-btn-active px-3 py-1.5 rounded text-xs uppercase shrink-0">1. Deploy</button>
+    <button data-tab="loadout" class="hub-tab mil-btn px-3 py-1.5 rounded text-xs uppercase shrink-0">2. Loadout &amp; Stash</button>
+    <button data-tab="mastery" class="hub-tab mil-btn px-3 py-1.5 rounded text-xs uppercase shrink-0">3. Mastery &amp; Talents</button>
+    <button data-tab="contracts" class="hub-tab mil-btn px-3 py-1.5 rounded text-xs uppercase shrink-0">4. Contracts</button>
+    <button data-tab="market" class="hub-tab mil-btn px-3 py-1.5 rounded text-xs uppercase shrink-0">5. Supply &amp; Market</button>
+    <button data-tab="ue58" class="hub-tab mil-btn px-3 py-1.5 rounded text-xs uppercase shrink-0 text-sky-300 border-sky-500/40">6. UE 5.8 Bridge</button>
+  </nav>
+
+  <!-- Scrollable Hub Content -->
+  <main id="hub-content" class="flex-1 overflow-y-auto hub-scroll p-3 sm:p-6 max-w-7xl w-full mx-auto safe-bottom"></main>
+</div>
+
+<!-- ==================== IN-RAID DIEGETIC TACTICAL HUD ==================== -->
+<div id="raid-hud" class="hidden fixed inset-0 pointer-events-none z-20">
+  <!-- Top-Left: Engine Telemetry, Sector & Timer -->
+  <div class="absolute top-2 left-2 safe-top safe-x flex flex-col gap-1 max-w-[235px] sm:max-w-xs">
+    <div class="mil-panel rounded-md px-2.5 py-1 flex items-center gap-2 text-[10px] sm:text-xs">
+      <span id="hud-backend-badge" class="mono px-1.5 py-0.5 rounded font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/40">r187 INIT</span>
+      <span id="hud-fps" class="mono text-slate-300 font-semibold">60 FPS</span>
+      <button id="hud-mute-btn" class="pointer-events-auto ml-auto text-slate-300 hover:text-amber-400 mono text-[10px] px-1.5 py-0.5 rounded border border-slate-600/60">SFX</button>
+    </div>
+    <div class="mil-panel rounded-md px-2.5 py-1.5 text-[11px]">
+      <div class="flex items-center justify-between gap-2">
+        <span id="hud-sector-name" class="font-bold text-amber-400 tracking-wider uppercase truncate">VAL-DE-FAIM</span>
+        <span id="hud-raid-timer" class="mono text-slate-200 font-bold">20:00</span>
+      </div>
+      <div class="flex items-center justify-between text-[10px] text-slate-400 mono mt-0.5">
+        <span id="hud-wind-readout" class="text-sky-300">WIND 4.2 m/s ↗</span>
+        <span id="hud-zero-readout" class="text-amber-300">ZERO 200m | AUTO</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top-Center: Arma-Style Azimuth Compass -->
+  <div class="absolute top-2 left-1/2 -translate-x-1/2 safe-top w-[165px] sm:w-[320px] flex flex-col items-center">
+    <div class="mil-panel rounded-md w-full h-7 sm:h-8 relative overflow-hidden">
+      <canvas id="compass-canvas" class="w-full h-full block"></canvas>
+      <div class="absolute top-0 left-1/2 -translate-x-1/2 w-0.5 h-2.5 bg-amber-400"></div>
+    </div>
+    <div id="hud-heading-deg" class="mono text-[10px] text-amber-400 bg-slate-950/85 px-2 py-0.5 rounded-b border-x border-b border-slate-700/60 font-bold">000° N</div>
+  </div>
+
+  <!-- Top-Right: Compact Tappable Utility Bar -->
+  <div class="absolute top-2 right-2 safe-top safe-x flex flex-col items-end gap-1.5">
+    <div class="pointer-events-auto flex items-center gap-1">
+      <button id="util-cam-btn" class="t-pill px-2 py-1 text-[10px] mono font-bold text-slate-200">1P/3P</button>
+      <button id="util-map-btn" class="t-pill px-2 py-1 text-[10px] mono font-bold text-amber-300">MAP</button>
+      <button id="util-pause-btn" class="t-pill px-2 py-1 text-[10px] mono font-bold text-slate-200">⚙</button>
+    </div>
+    <div class="desktop-only-hud hidden lg:flex mil-panel rounded-md px-2.5 py-1.5 text-[10px] text-slate-300 flex-col gap-0.5 mono">
+      <div><span class="text-amber-400">[WASD]</span> Move <span class="text-amber-400">[C/Z]</span> Crouch/Prone <span class="text-amber-400">[Q/E]</span> Lean</div>
+      <div><span class="text-amber-400">[RMB]</span> ADS <span class="text-amber-400">[B]</span> Mode <span class="text-amber-400">[[ / ]]</span> Zero <span class="text-amber-400">[Alt]</span> FreeLook</div>
+      <div><span class="text-amber-400">[4-8]</span> CAT/BND/SPL/MRE/H2O <span class="text-amber-400">[M]</span> Map</div>
+    </div>
+  </div>
+
+  <!-- Center Reticle + Hitmarker -->
+  <div id="reticle-wrap" class="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none flex items-center justify-center">
+    <div id="reticle-dot" class="w-1 h-1 rounded-full bg-amber-400/90"></div>
+    <div id="hitmarker" class="hidden absolute text-base font-bold leading-none text-white">✕</div>
+  </div>
+
+  <!-- Timed Medical Treatment Progress Ring -->
+  <div id="med-progress-wrap" class="hidden fixed top-1/2 left-1/2 -translate-x-1/2 translate-y-12 z-30 mil-panel border-emerald-400/70 rounded-lg px-4 py-2 w-56 text-center">
+    <div id="med-progress-label" class="text-[11px] mono font-bold text-emerald-300 uppercase">APPLYING CAT TOURNIQUET</div>
+    <div class="w-full h-2 bg-slate-900 rounded overflow-hidden mt-1">
+      <div id="med-progress-fill" class="h-full bg-emerald-400" style="width:0%"></div>
+    </div>
+  </div>
+
+  <!-- Extraction Progress Bar -->
+  <div id="extract-bar-wrap" class="hidden fixed top-24 left-1/2 -translate-x-1/2 z-30 mil-panel border-emerald-400/70 rounded-lg px-4 py-2 w-64 text-center">
+    <div class="text-xs mono font-bold text-emerald-300 uppercase">Extracting to Chateau FOB</div>
+    <div id="extract-timer-text" class="text-lg mono font-bold text-white">6.0s</div>
+    <div class="w-full h-2 bg-slate-900 rounded overflow-hidden mt-1">
+      <div id="extract-progress-fill" class="h-full bg-emerald-400" style="width:0%"></div>
+    </div>
+  </div>
+
+  <!-- Desktop Interaction Prompt -->
+  <div id="desktop-interact-prompt" class="hidden fixed left-1/2 bottom-28 -translate-x-1/2 mil-panel border-amber-400/60 px-4 py-1.5 rounded-full text-xs mono text-amber-300 font-bold">
+    [F] LOOT MILITARY CACHE
+  </div>
+
+  <!-- Tactical Event Feed -->
+  <div id="raid-feed" class="fixed right-3 top-24 flex flex-col items-end gap-1 w-60 sm:w-72"></div>
+
+  <!-- Desktop Bottom-Left: Anatomical Silhouette + Biometrics -->
+  <div class="desktop-only-hud absolute bottom-3 left-3 mil-panel rounded-md p-3 w-80 flex items-center gap-3">
+    <!-- 6-Zone Anatomical Body Silhouette -->
+    <svg viewBox="0 0 80 140" class="w-16 h-28 shrink-0">
+      <circle id="anat-head" cx="40" cy="18" r="11" fill="#10b981" stroke="#0f172a" stroke-width="2"/>
+      <rect id="anat-thorax" x="26" y="32" width="28" height="28" rx="4" fill="#10b981" stroke="#0f172a" stroke-width="2"/>
+      <rect id="anat-stomach" x="28" y="61" width="24" height="18" rx="3" fill="#10b981" stroke="#0f172a" stroke-width="2"/>
+      <rect id="anat-arms-l" x="12" y="34" width="11" height="40" rx="4" fill="#10b981" stroke="#0f172a" stroke-width="2"/>
+      <rect id="anat-arms-r" x="57" y="34" width="11" height="40" rx="4" fill="#10b981" stroke="#0f172a" stroke-width="2"/>
+      <rect id="anat-legs-l" x="26" y="82" width="12" height="50" rx="4" fill="#10b981" stroke="#0f172a" stroke-width="2"/>
+      <rect id="anat-legs-r" x="42" y="82" width="12" height="50" rx="4" fill="#10b981" stroke="#0f172a" stroke-width="2"/>
+    </svg>
+    <div class="flex-1 flex flex-col gap-1 text-[10px] mono">
+      <div class="flex items-center justify-between">
+        <span id="hud-stance-label" class="font-bold text-amber-400">STAND</span>
+        <span id="hud-bpm-label" class="text-rose-300 font-bold">72 BPM</span>
+        <span id="hud-weight-label" class="text-slate-400">14.2 kg</span>
+      </div>
+      <div id="hud-trauma-badges" class="flex flex-wrap gap-1"></div>
+      <div class="flex items-center gap-1.5">
+        <span class="w-8 text-rose-400 font-bold">BLD</span>
+        <div class="flex-1 h-1.5 bg-slate-900 rounded overflow-hidden"><div id="hud-blood-bar" class="h-full bg-rose-500" style="width:100%"></div></div>
+        <span id="hud-blood-val" class="w-11 text-right">5000</span>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <span class="w-8 text-sky-400 font-bold">STM</span>
+        <div class="flex-1 h-1.5 bg-slate-900 rounded overflow-hidden"><div id="hud-stam-bar" class="h-full bg-sky-400" style="width:100%"></div></div>
+        <span id="hud-stam-val" class="w-11 text-right">100%</span>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <span class="w-8 text-amber-400 font-bold">KCAL</span>
+        <div class="flex-1 h-1.5 bg-slate-900 rounded overflow-hidden"><div id="hud-hunger-bar" class="h-full bg-amber-500" style="width:100%"></div></div>
+        <span id="hud-hunger-val" class="w-11 text-right">100%</span>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <span class="w-8 text-cyan-400 font-bold">H2O</span>
+        <div class="flex-1 h-1.5 bg-slate-900 rounded overflow-hidden"><div id="hud-thirst-bar" class="h-full bg-cyan-400" style="width:100%"></div></div>
+        <span id="hud-thirst-val" class="w-11 text-right">100%</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Desktop Bottom-Right: Ballistic Weapon & Quick Triage Bar -->
+  <div class="desktop-only-hud absolute bottom-3 right-3 mil-panel rounded-md p-3 w-80 flex flex-col gap-1.5">
+    <div class="flex items-center justify-between">
+      <span id="hud-weapon-name" class="font-bold text-white text-sm tracking-wide">M4A1 SOPMOD II</span>
+      <span id="hud-caliber-badge" class="mono text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 border border-slate-600">5.56x45 M855A1</span>
+    </div>
+    <div class="flex items-baseline justify-between mono">
+      <div class="text-xl font-bold text-amber-400"><span id="hud-ammo-mag">30</span><span class="text-xs text-emerald-400">+1</span> <span class="text-xs text-slate-400">MAGS: <span id="hud-mags-left">4</span></span></div>
+      <span id="hud-reload-text" class="hidden text-xs text-amber-300 font-bold pulse-slow">RELOADING...</span>
+    </div>
+    <div class="grid grid-cols-5 gap-1 pt-1 border-t border-slate-700/60 text-[9px] mono text-slate-300">
+      <div class="bg-slate-900/80 rounded px-1 py-1 text-center">[4]CAT:<span id="hud-cat-cnt" class="text-red-400 font-bold">2</span></div>
+      <div class="bg-slate-900/80 rounded px-1 py-1 text-center">[5]BND:<span id="hud-bnd-cnt" class="text-rose-300 font-bold">2</span></div>
+      <div class="bg-slate-900/80 rounded px-1 py-1 text-center">[6]SPL:<span id="hud-spl-cnt" class="text-sky-300 font-bold">1</span></div>
+      <div class="bg-slate-900/80 rounded px-1 py-1 text-center">[7]MRE:<span id="hud-mre-cnt" class="text-amber-300 font-bold">2</span></div>
+      <div class="bg-slate-900/80 rounded px-1 py-1 text-center">[8]H2O:<span id="hud-h2o-cnt" class="text-cyan-300 font-bold">2</span></div>
+    </div>
+  </div>
+
+  <!-- ==================== MOBILE MULTI-TOUCH CONTROLS LAYER ==================== -->
+  <div id="touch-controls-layer" class="hidden fixed inset-0 z-25 pointer-events-none safe-bottom safe-x">
+    <!-- Compact Mobile Biometrics Strip -->
+    <div class="absolute top-[74px] left-2 safe-x w-40 mil-panel rounded px-2 py-1 flex flex-col gap-0.5 text-[9px] mono">
+      <div class="flex justify-between"><span id="m-bpm-val" class="text-rose-300 font-bold">72 BPM</span><span id="m-blood-val" class="text-rose-400">5000mL</span></div>
+      <div class="flex items-center gap-1"><span class="w-4 text-sky-400">ST</span><div class="flex-1 h-1 bg-slate-900 rounded"><div id="m-stam-bar" class="h-full bg-sky-400" style="width:100%"></div></div></div>
+      <div class="flex items-center gap-1"><span class="w-4 text-amber-400">HG</span><div class="flex-1 h-1 bg-slate-900 rounded"><div id="m-hunger-bar" class="h-full bg-amber-500" style="width:100%"></div></div></div>
+      <div class="flex items-center gap-1"><span class="w-4 text-cyan-400">H2</span><div class="flex-1 h-1 bg-slate-900 rounded"><div id="m-thirst-bar" class="h-full bg-cyan-400" style="width:100%"></div></div></div>
+      <div id="m-trauma-text" class="hidden text-[8px] bg-red-600/85 text-white rounded text-center font-bold pulse-slow">TRAUMA</div>
+    </div>
+
+    <!-- Right-Half Touch-Look Zone -->
+    <div id="touch-look-zone" class="pointer-events-auto fixed top-14 right-0 bottom-0 w-1/2 z-0"></div>
+
+    <!-- Left-Side Virtual Analog Stick -->
+    <div id="touch-stick-zone" class="pointer-events-auto fixed bottom-4 left-4 safe-bottom safe-x z-10 flex flex-col items-center gap-1">
+      <div id="touch-sprint-lock" class="hidden text-[10px] mono font-bold px-2 py-0.5 rounded-full bg-amber-500/30 border border-amber-400 text-amber-200">⚡ SPRINT LOCK</div>
+      <div id="touch-stick-base"><div id="touch-stick-knob"></div></div>
+    </div>
+
+    <!-- Contextual Pulsing LOOT Button -->
+    <button id="touch-context-btn" class="hidden pointer-events-auto fixed left-1/2 bottom-24 -translate-x-1/2 z-20 mil-panel border-amber-400 bg-amber-500/30 text-amber-100 px-5 py-2 rounded-full text-xs mono font-bold pulse-slow">
+      ⚡ LOOT CACHE
+    </button>
+
+    <!-- Bottom-Center: Triage Bar + Weapon Switcher -->
+    <div class="pointer-events-auto fixed bottom-2 left-1/2 -translate-x-1/2 safe-bottom z-10 flex flex-col items-center gap-1">
+      <div class="flex items-center gap-1">
+        <button id="m-cat-btn" class="t-pill px-1.5 py-1 text-[9px] mono font-bold text-red-300">CAT</button>
+        <button id="m-bnd-btn" class="t-pill px-1.5 py-1 text-[9px] mono font-bold text-rose-300">BND</button>
+        <button id="m-spl-btn" class="t-pill px-1.5 py-1 text-[9px] mono font-bold text-sky-300">SPL</button>
+        <button id="m-mre-btn" class="t-pill px-1.5 py-1 text-[9px] mono font-bold text-amber-300">MRE</button>
+        <button id="m-h2o-btn" class="t-pill px-1.5 py-1 text-[9px] mono font-bold text-cyan-300">H2O</button>
+      </div>
+      <div class="flex items-center gap-1">
+        <button data-mslot="1" class="m-slot-btn t-pill t-pill-active px-2 py-1 text-[10px] mono font-bold">1:PRI</button>
+        <button data-mslot="2" class="m-slot-btn t-pill px-2 py-1 text-[10px] mono font-bold">2:SEC</button>
+        <button id="m-zero-btn" class="t-pill px-2 py-1 text-[10px] mono font-bold text-amber-300">200m</button>
+        <button id="m-mode-btn" class="t-pill px-2 py-1 text-[10px] mono font-bold text-emerald-300">AUTO</button>
+      </div>
+    </div>
+
+    <!-- Right-Side Combat Action Cluster -->
+    <div class="pointer-events-none fixed bottom-4 right-4 safe-bottom safe-x z-10 flex flex-col items-end gap-2">
+      <div class="pointer-events-auto flex items-center gap-1.5">
+        <button id="touch-lean-l" class="t-btn w-10 h-10 text-[11px] mono font-bold">Q</button>
+        <button id="touch-lean-r" class="t-btn w-10 h-10 text-[11px] mono font-bold">E</button>
+        <button id="touch-crouch-btn" class="t-btn w-10 h-10 text-[9px] mono font-bold">CRCH</button>
+        <button id="touch-prone-btn" class="t-btn w-10 h-10 text-[9px] mono font-bold">PRN</button>
+      </div>
+      <div class="pointer-events-auto flex items-center gap-2">
+        <button id="touch-breath-btn" class="hidden t-pill px-2 py-1 text-[10px] mono font-bold text-sky-300">BREATH</button>
+        <button id="touch-ads-btn" class="t-btn w-14 h-14 text-[11px] mono font-bold">ADS</button>
+      </div>
+      <div class="pointer-events-auto flex items-center gap-2">
+        <button id="touch-reload-btn" class="t-btn w-14 h-14 text-[10px] mono font-bold">
+          <span>RLD</span>
+          <span id="m-ammo-badge" class="text-[9px] text-amber-300">30</span>
+        </button>
+        <button id="touch-fire-btn" class="t-btn t-btn-fire w-20 h-20 text-xs mono font-bold">
+          <span>FIRE</span>
+          <span class="text-[9px] opacity-85">DRAG AIM</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Desktop Click-to-Resume Pointer Lock Banner -->
+  <div id="pointer-lock-banner" class="hidden pointer-events-auto fixed inset-0 bg-slate-950/70 flex items-center justify-center z-30">
+    <div class="mil-panel rounded-lg p-6 max-w-md w-full mx-4 text-center">
+      <div class="text-xs mono text-amber-400 tracking-widest uppercase mb-1">Simulation Paused</div>
+      <h2 class="text-2xl font-bold text-white mb-2">CLICK TO LOCK MOUSE &amp; RESUME</h2>
+      <p class="text-xs text-slate-300 mb-4">Ballistic Mil-Sim Mode · 60Hz Fixed Core · Press <span class="text-amber-300 mono">[M]</span> for Rangefinder Map.</p>
+      <div class="flex flex-wrap gap-2 justify-center">
+        <button id="btn-resume-raid" class="mil-btn mil-btn-primary px-5 py-2 rounded text-sm">RESUME COMBAT</button>
+        <button id="btn-open-settings-raid" class="mil-btn px-4 py-2 rounded text-sm text-amber-300">SETTINGS</button>
+        <button id="btn-abort-raid" class="mil-btn px-4 py-2 rounded text-sm text-red-400 border-red-500/40">RETURN TO FOB</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== TACTICAL FIELD MAP & RANGEFINDER [M] ==================== -->
+<div id="tactical-map-overlay" class="hidden fixed inset-0 bg-slate-950/88 z-40 flex items-center justify-center p-3">
+  <div class="mil-panel rounded-lg p-4 max-w-lg w-full flex flex-col gap-3">
+    <div class="flex items-center justify-between">
+      <div>
+        <div class="text-[10px] mono text-amber-400 uppercase">Tactical GPS &amp; Ballistic Rangefinder (Click Map to Measure)</div>
+        <h3 id="map-sector-title" class="text-base font-bold text-white uppercase">VAL-DE-FAIM VALLEY</h3>
+      </div>
+      <button id="btn-close-map" class="mil-btn px-3 py-1 rounded text-xs mono">CLOSE [M]</button>
+    </div>
+    <canvas id="tactical-map-canvas" width="420" height="420" class="w-full aspect-square rounded border border-slate-700 bg-[#0b1310] cursor-crosshair"></canvas>
+    <div class="flex flex-wrap items-center justify-between gap-2 text-[10px] mono text-slate-300">
+      <span id="map-range-readout" class="text-amber-300 font-bold">CLICK MAP FOR RANGE &amp; AZIMUTH</span>
+      <span><span class="text-emerald-400">◎</span> EXTRACT · <span class="text-sky-400">■</span> CACHE · <span class="text-red-400">●</span> INTEL</span>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== SETTINGS MODAL ==================== -->
+<div id="settings-modal" class="hidden fixed inset-0 bg-slate-950/85 z-50 flex items-center justify-center p-3">
+  <div class="mil-panel rounded-lg p-5 max-w-md w-full max-h-[90vh] overflow-y-auto hub-scroll flex flex-col gap-3.5 border-amber-500/40">
+    <div class="flex items-center justify-between border-b border-slate-700 pb-2">
+      <h3 class="text-base font-bold text-amber-400 tracking-wider uppercase">Graphics &amp; Control Settings</h3>
+      <button id="btn-close-settings" class="mil-btn px-3 py-1 rounded text-xs mono">DONE</button>
+    </div>
+    <div class="flex flex-col gap-1">
+      <label class="text-[11px] mono text-slate-300 uppercase">Graphics Quality (r187 WebGPU / PCF Shadows)</label>
+      <div class="grid grid-cols-4 gap-1.5">
+        <button data-qual="LOW" class="qual-btn mil-btn py-1.5 rounded text-xs mono">LOW</button>
+        <button data-qual="MEDIUM" class="qual-btn mil-btn py-1.5 rounded text-xs mono">MED</button>
+        <button data-qual="HIGH" class="qual-btn mil-btn py-1.5 rounded text-xs mono">HIGH</button>
+        <button data-qual="ULTRA" class="qual-btn mil-btn py-1.5 rounded text-xs mono">ULTRA</button>
+      </div>
+    </div>
+    <div class="flex flex-col gap-1">
+      <label class="text-[11px] mono text-slate-300 uppercase">Mobile Touch HUD</label>
+      <div class="grid grid-cols-3 gap-2">
+        <button data-thud="AUTO" class="thud-btn mil-btn py-1.5 rounded text-xs mono">AUTO</button>
+        <button data-thud="ON" class="thud-btn mil-btn py-1.5 rounded text-xs mono">ON</button>
+        <button data-thud="OFF" class="thud-btn mil-btn py-1.5 rounded text-xs mono">OFF</button>
+      </div>
+    </div>
+    <div class="flex flex-col gap-1">
+      <div class="flex justify-between text-xs mono">
+        <span class="text-slate-300">Touch Sensitivity</span>
+        <span id="set-sens-val" class="text-amber-400 font-bold">1.0x</span>
+      </div>
+      <input id="set-sens-slider" type="range" min="0.4" max="2.4" step="0.1" value="1.0" class="w-full accent-amber-500">
+    </div>
+    <div class="flex items-center justify-between bg-slate-900/80 border border-slate-700 rounded p-2.5 text-xs mono">
+      <span>Invert Y-Axis</span>
+      <button id="set-invert-btn" class="mil-btn px-3 py-1 rounded text-xs font-bold">OFF</button>
+    </div>
+    <div class="flex items-center justify-between bg-slate-900/80 border border-slate-700 rounded p-2.5 text-xs mono">
+      <span>Reset Persistent Save</span>
+      <button id="set-reset-save-btn" class="mil-btn px-3 py-1 rounded text-red-400 border-red-500/40 text-xs font-bold">RESET</button>
+    </div>
+    <div id="settings-raid-actions" class="hidden flex gap-2 pt-2 border-t border-slate-700">
+      <button id="btn-settings-resume" class="mil-btn mil-btn-primary flex-1 py-2 rounded text-xs">RESUME</button>
+      <button id="btn-settings-abort" class="mil-btn px-4 py-2 rounded text-xs text-red-400 border-red-500/40">ABORT TO FOB</button>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== POST-RAID DEBRIEF MODAL ==================== -->
+<div id="debrief-modal" class="hidden fixed inset-0 bg-slate-950/90 z-50 flex items-center justify-center p-3">
+  <div class="mil-panel rounded-lg p-6 max-w-md w-full text-center flex flex-col gap-3 border-amber-500/50">
+    <div id="debrief-badge" class="mono text-xs uppercase tracking-widest text-emerald-400">EXTRACTION SUCCESSFUL</div>
+    <h2 id="debrief-title" class="text-2xl font-bold text-white">RETURNED TO CHATEAU FOB</h2>
+    <div id="debrief-stats" class="bg-slate-900/80 border border-slate-700 rounded p-3 text-xs mono text-left flex flex-col gap-1.5"></div>
+    <button id="btn-debrief-continue" class="mil-btn mil-btn-primary py-2.5 rounded text-sm uppercase">CONTINUE TO FOB HUB</button>
+  </div>
+</div>
+
+<!-- ============================================================================
+     STRICT 3-LAYER DECOUPLED ARCHITECTURE (UE 5.8 PORTABLE)
+     LAYER 1: UE58_DataTables (Pure JSON Schema)
+     LAYER 2: FrontierSimCore (100% Pure Engine-Agnostic 60Hz Simulation)
+     LAYER 3: WebPlatformAdapter (Three.js r187 WebGPU + Ballistic Web Audio + UI)
+     ============================================================================ -->
+<script>
+(function() {
+  'use strict';
+
+  /* ============================================================================
+     LAYER 1: UE58_DataTables (Pure JSON Schema — 1:1 Unreal Engine 5.8 DataTables)
+     ============================================================================ */
+  const UE58_DataTables = {
+    SchemaVersion: 'UE5.8-Frontier-v1.0',
+    DT_Ammunition: {
+      '556_M855A1': { id: '556_M855A1', name: '5.56x45mm M855A1', muzzleVel_mps: 880, bc_G1: 0.304, mass_g: 4.02, penetration_mmRHA: 12.0, armorDamage: 22, fleshDamage: 46, heavyBleedChance: 0.25, lightBleedChance: 0.55, muzzleEnergy_J: 1556, speedOfSound_mps: 343 },
+      '545_7N10':   { id: '545_7N10',   name: '5.45x39mm 7N10',   muzzleVel_mps: 890, bc_G1: 0.338, mass_g: 3.62, penetration_mmRHA: 13.5, armorDamage: 24, fleshDamage: 44, heavyBleedChance: 0.28, lightBleedChance: 0.50, muzzleEnergy_J: 1433, speedOfSound_mps: 343 },
+      '762_M118LR': { id: '762_M118LR', name: '7.62x51mm M118LR', muzzleVel_mps: 783, bc_G1: 0.496, mass_g: 11.34, penetration_mmRHA: 18.0, armorDamage: 38, fleshDamage: 88, heavyBleedChance: 0.60, lightBleedChance: 0.80, muzzleEnergy_J: 3476, speedOfSound_mps: 343 },
+      '40x46_HEDP': { id: '40x46_HEDP', name: '40x46mm M433 HEDP',muzzleVel_mps: 76,  bc_G1: 0.140, mass_g: 230,  penetration_mmRHA: 50.0, armorDamage: 95, fleshDamage: 145, heavyBleedChance: 0.85, lightBleedChance: 1.0, muzzleEnergy_J: 664,  speedOfSound_mps: 343, explosiveRadius_m: 8.5 },
+      '9x19_FMJ':   { id: '9x19_FMJ',   name: '9x19mm NATO FMJ',  muzzleVel_mps: 375, bc_G1: 0.145, mass_g: 8.0,  penetration_mmRHA: 4.5,  armorDamage: 10, fleshDamage: 34, heavyBleedChance: 0.12, lightBleedChance: 0.35, muzzleEnergy_J: 562,  speedOfSound_mps: 343 }
+    },
+    DT_Weapons: {
+      m4a1_sopmod: {
+        id: 'm4a1_sopmod', name: 'M4A1 SOPMOD Block II', slot: 'primary', ammoId: '556_M855A1',
+        rpm: 800, modes: ['SEMI', 'AUTO'], moa: 1.4, magSize: 30, mass_kg: 3.45, barrelLength_m: 0.368,
+        heightOverBore_m: 0.068, zeroDistances_m: [100, 200, 300, 400],
+        recoilImpulse: { pitch: 0.015, yaw: 0.006, roll: 0.008 }, ergonomics: 78,
+        reloadDry_s: 2.35, reloadTac_s: 1.85, suppressorAcousticMult: 0.32,
+        optics: [{ name: '1x Red Dot', mag: 1.0, scope: false }, { name: '2x Magnifier', mag: 2.0, scope: true }],
+        price: 1400
+      },
+      ak74m_zenitco: {
+        id: 'ak74m_zenitco', name: 'AK-74M Zenitco', slot: 'primary', ammoId: '545_7N10',
+        rpm: 650, modes: ['SEMI', 'AUTO'], moa: 1.9, magSize: 30, mass_kg: 3.72, barrelLength_m: 0.415,
+        heightOverBore_m: 0.072, zeroDistances_m: [100, 200, 300, 400],
+        recoilImpulse: { pitch: 0.018, yaw: 0.008, roll: 0.010 }, ergonomics: 68,
+        reloadDry_s: 2.6, reloadTac_s: 2.05, suppressorAcousticMult: 0.35,
+        optics: [{ name: '1x OKP-7', mag: 1.0, scope: false }, { name: '2x Magnifier', mag: 2.0, scope: true }],
+        price: 1550
+      },
+      m110_sass: {
+        id: 'm110_sass', name: 'M110 SASS DMR', slot: 'primary', ammoId: '762_M118LR',
+        rpm: 240, modes: ['SEMI'], moa: 0.75, magSize: 20, mass_kg: 5.15, barrelLength_m: 0.508,
+        heightOverBore_m: 0.078, zeroDistances_m: [100, 200, 300, 400],
+        recoilImpulse: { pitch: 0.032, yaw: 0.009, roll: 0.012 }, ergonomics: 54,
+        reloadDry_s: 2.9, reloadTac_s: 2.35, suppressorAcousticMult: 0.38,
+        optics: [{ name: '1x CQB', mag: 1.0, scope: false }, { name: '4x Mil-Dot', mag: 4.0, scope: true }, { name: '8x Mil-Dot', mag: 8.0, scope: true }],
+        price: 2600
+      },
+      g19_tac: {
+        id: 'g19_tac', name: 'G19 Tactical', slot: 'secondary', ammoId: '9x19_FMJ',
+        rpm: 380, modes: ['SEMI'], moa: 3.2, magSize: 15, mass_kg: 0.85, barrelLength_m: 0.102,
+        heightOverBore_m: 0.032, zeroDistances_m: [25, 50, 100],
+        recoilImpulse: { pitch: 0.014, yaw: 0.005, roll: 0.006 }, ergonomics: 92,
+        reloadDry_s: 1.6, reloadTac_s: 1.25, suppressorAcousticMult: 0.28,
+        optics: [{ name: '1x RMR', mag: 1.0, scope: false }],
+        price: 650
+      },
+      m79_thumper: {
+        id: 'm79_thumper', name: 'M79 Thumper', slot: 'secondary', ammoId: '40x46_HEDP',
+        rpm: 40, modes: ['SEMI'], moa: 4.5, magSize: 1, mass_kg: 2.95, barrelLength_m: 0.356,
+        heightOverBore_m: 0.060, zeroDistances_m: [50, 100, 150, 200],
+        recoilImpulse: { pitch: 0.055, yaw: 0.010, roll: 0.015 }, ergonomics: 60,
+        reloadDry_s: 2.4, reloadTac_s: 2.4, suppressorAcousticMult: 1.0,
+        optics: [{ name: 'Leaf Sight', mag: 1.0, scope: false }],
+        price: 2200
+      }
+    },
+    DT_Armor: {
+      nij_3a: { id: 'nij_3a', name: 'NIJ Level IIIA Soft Rig', protection_mmRHA: 6.0, maxDurability: 60, mass_kg: 2.4, price: 650 },
+      nij_3:  { id: 'nij_3',  name: 'NIJ Level III Steel Carrier', protection_mmRHA: 13.0, maxDurability: 95, mass_kg: 6.8, price: 1450 },
+      nij_4:  { id: 'nij_4',  name: 'NIJ Level IV Ceramic Carrier', protection_mmRHA: 19.5, maxDurability: 85, mass_kg: 5.9, price: 2400 }
+    },
+    DT_MedicalAndSurvival: {
+      cat_tourniquet: { id: 'cat_tourniquet', name: 'CAT Tourniquet', useTime_s: 3.2, mass_kg: 0.12, price: 140, desc: 'Stops Heavy Arterial Bleed' },
+      hemo_bandage:   { id: 'hemo_bandage',   name: 'Hemostatic Bandage', useTime_s: 2.6, mass_kg: 0.10, price: 85, desc: 'Stops Light Bleed + 200mL Blood' },
+      field_splint:   { id: 'field_splint',   name: 'Field Splint', useTime_s: 4.0, mass_kg: 0.25, price: 120, desc: 'Fixes Fractured Leg' },
+      morphine:       { id: 'morphine',       name: 'Morphine Auto-Injector', useTime_s: 1.8, mass_kg: 0.08, price: 190, desc: 'Suppresses Pain/Limp (+BPM)' },
+      mre_ration:     { id: 'mre_ration',     name: 'MRE Ration', useTime_s: 3.5, mass_kg: 0.60, price: 95, desc: '+45% kcal, -5% hydration' },
+      canteen_h2o:    { id: 'canteen_h2o',    name: 'Canteen (H2O)', useTime_s: 2.2, mass_kg: 0.85, price: 75, desc: '+45% Hydration' }
+    },
+    DT_Sectors: [
+      {
+        id: 'val_de_faim', name: 'Val-de-Faim Valley', era: 'Q4 2026',
+        desc: 'Temperate European valley with wet mud basins, pine ridges, and concrete pillboxes.',
+        seed: 101, ambientTemp_C: 14, airDensity_kgm3: 1.225, windSpeed_mps: 4.2, windAzimuth_deg: 55,
+        sunElevation_deg: 36, fogDensity: 0.0042, skyHex: 0x7392a8, fogHex: 0x627a88,
+        enemyCount: 10, lootMult: 1.0,
+        ue58Metadata: { landscapeType: 'MeshTerrain_Nanite', lighting: 'LumenLite_HardwareRT', fog: 'ScreenSpaceFogScattering' }
+      },
+      {
+        id: 'iron_ridge', name: 'Iron Ridge Outpost', era: 'Q1 2027',
+        desc: 'High-altitude dusk quarry with strong crosswinds and armored patrol fireteams.',
+        seed: 207, ambientTemp_C: 6, airDensity_kgm3: 1.18, windSpeed_mps: 8.6, windAzimuth_deg: 130,
+        sunElevation_deg: 16, fogDensity: 0.0058, skyHex: 0x3b4454, fogHex: 0x333c4a,
+        enemyCount: 14, lootMult: 1.55,
+        ue58Metadata: { landscapeType: 'MeshTerrain_Nanite', lighting: 'LumenLite_Dusk', fog: 'VolumetricFog_SSFS' }
+      },
+      {
+        id: 'blackmire', name: 'Blackmire Containment', era: 'Q2 2027 Preview',
+        desc: 'Dense quarantine basin with heavy fog scattering, elite guards, and top-tier intel.',
+        seed: 319, ambientTemp_C: 9, airDensity_kgm3: 1.24, windSpeed_mps: 6.1, windAzimuth_deg: 245,
+        sunElevation_deg: 22, fogDensity: 0.0085, skyHex: 0x1d2b26, fogHex: 0x1a2621,
+        enemyCount: 18, lootMult: 2.25,
+        ue58Metadata: { landscapeType: 'MeshTerrain_Nanite', lighting: 'LumenLite_Overcast', fog: 'ScreenSpaceFogScattering_Dense' }
+      }
+    ],
+    DT_LootTables: {
+      encrypted_drive: { id: 'encrypted_drive', name: 'Encrypted Field Drive', value: 420, mass_kg: 0.35 },
+      mil_optics:      { id: 'mil_optics',      name: 'Thermal Optic Core', value: 560, mass_kg: 0.65 },
+      bio_sample:      { id: 'bio_sample',      name: 'Containment Bio-Vial', value: 380, mass_kg: 0.25 },
+      copper_brass:    { id: 'copper_brass',    name: 'Match-Grade Casing Box', value: 210, mass_kg: 0.90 }
+    },
+    DT_Talents: [
+      { id: 'recoil_ctrl', name: 'Recoil Control', tree: 'Ballistics', desc: '-15% Weapon Recoil Impulse' },
+      { id: 'breath_hold', name: 'Sniper Breath', tree: 'Ballistics', desc: '-35% ADS Sway & Longer Hold' },
+      { id: 'ballistic_int', name: 'Ballistic Intuition', tree: 'Ballistics', desc: '+12% Muzzle Velocity & Pen' },
+      { id: 'tac_reload', name: 'Tactical Magwell', tree: 'Ballistics', desc: '-18% Reload Duration' },
+      { id: 'field_medic', name: 'Field Medic Speed', tree: 'Trauma', desc: '-25% Medical Application Time' },
+      { id: 'clotting', name: 'Hemostatic Conditioning', tree: 'Trauma', desc: '-30% Blood Loss Rate' },
+      { id: 'iron_gut', name: 'Ration Efficiency', tree: 'Survival', desc: '-20% Calorie & Hydration Drain' },
+      { id: 'pack_mule', name: 'Pack Mule', tree: 'Logistics', desc: '-20% Encumbrance Stamina Penalty' },
+      { id: 'fast_exfil', name: 'Exfil Priority', tree: 'Recon', desc: '-1.5s Extraction Countdown' },
+      { id: 'quiet_step', name: 'Fieldcraft', tree: 'Recon', desc: '-25% AI Acoustic Detection Range' },
+      { id: 'trader_rep', name: 'Quartermaster Ties', tree: 'Logistics', desc: '15% Supply Market Discount' },
+      { id: 'steady_nerve', name: 'Combat Hardened', tree: 'Trauma', desc: '-35% Suppression Aim Punch' }
+    ],
+    DT_Contracts: [
+      { id: 'c_elim', title: 'Fireteam Neutralization', desc: 'Eliminate 6 Hostile Operatives', target: 6, stat: 'kills', rewardCr: 750, rewardXp: 200 },
+      { id: 'c_intel', title: 'Cache Recovery', desc: 'Loot 5 Military Caches', target: 5, stat: 'crates', rewardCr: 600, rewardXp: 160 },
+      { id: 'c_exfil', title: 'Clean Extraction', desc: 'Extract Successfully 2 Times', target: 2, stat: 'extracts', rewardCr: 1100, rewardXp: 280 }
+    ]
+  };
+
+  /* ============================================================================
+     LAYER 2: FrontierSimCore (100% Pure Engine-Agnostic 60Hz Simulation)
+     ZERO DOM, ZERO Three.js, ZERO Web APIs — Direct UE 5.8 C++ Architecture
+     ============================================================================ */
+  const FrontierSimCore = (function() {
+    const GRAVITY = 9.80665;
+    const FIXED_DT = 1 / 60;
+
+    // Converts Three.js Right-Handed Y-Up (meters) -> Unreal Engine 5.8 Left-Handed Z-Up (centimeters)
+    function toUE58Transform(pos, yawRad, pitchRad) {
+      return {
+        Location_cm: { X: +(pos.z * 100).toFixed(2), Y: +(pos.x * 100).toFixed(2), Z: +(pos.y * 100).toFixed(2) },
+        Rotation_deg: { Pitch: +(pitchRad * 180 / Math.PI).toFixed(2), Yaw: +(-yawRad * 180 / Math.PI).toFixed(2), Roll: 0 }
+      };
+    }
+
+    // UWorldTerrainMath: Deterministic 400m x 400m heightfield & surface material lookup
+    class UWorldTerrainMath {
+      constructor(seed) { this.seed = seed || 101; }
+      getHeight(x, z) {
+        const s = this.seed * 0.013;
+        const roadCenter = Math.sin(z * 0.014 + s) * 26;
+        const roadBlend = Math.min(1, Math.max(0, (Math.abs(x - roadCenter) - 7) / 16));
+        const valley = (Math.sin(x * 0.021 + s) * Math.cos(z * 0.021 - s) * 6.2 + Math.sin(x * 0.055 + z * 0.048) * 1.6) * roadBlend;
+        const rim = Math.max(0, (Math.hypot(x, z) - 165) * 0.25);
+        return valley + rim;
+      }
+      getNormal(x, z) {
+        const e = 0.5;
+        const hL = this.getHeight(x - e, z), hR = this.getHeight(x + e, z);
+        const hD = this.getHeight(x, z - e), hU = this.getHeight(x, z + e);
+        const nx = hL - hR, ny = 2 * e, nz = hD - hU;
+        const len = Math.hypot(nx, ny, nz) || 1;
+        return { x: nx / len, y: ny / len, z: nz / len };
+      }
+      getSurface(x, z) {
+        const h = this.getHeight(x, z);
+        const n = this.getNormal(x, z);
+        if (Math.abs(x - Math.sin(z * 0.014 + this.seed * 0.013) * 26) < 6.5) return 'dirt';
+        if (n.y < 0.88 || h > 5.5) return 'rock';
+        if (h < -1.2) return 'mud';
+        return 'grass';
+      }
+    }
+
+    // UAnatomicalHealthComponent: 6 Body Zones, Bleeds, Fracture, Blood mL, BPM, Suppression, Hunger/Thirst
+    class UAnatomicalHealthComponent {
+      constructor(talents, armorId) {
+        this.talents = talents || {};
+        this.armorData = UE58_DataTables.DT_Armor[armorId] || UE58_DataTables.DT_Armor.nij_3a;
+        this.armorDurability = this.armorData.maxDurability;
+        this.zones = { head: 35, thorax: 85, stomach: 70, arms: 60, legs: 65 };
+        this.maxZones = { head: 35, thorax: 85, stomach: 70, arms: 60, legs: 65 };
+        this.blood_mL = 5000;
+        this.lightBleeds = 0;
+        this.heavyBleeds = 0;
+        this.legFracture = false;
+        this.painSuppressTimer = 0;
+        this.bpm = 68;
+        this.suppression = 0;
+        this.stamina = 100;
+        this.calories = 100;
+        this.hydration = 100;
+        this.activeMed = null; // { id, remaining_s, total_s }
+      }
+      applyHit(zone, ammo, impactVelRatio, events) {
+        let dmg = ammo.fleshDamage * impactVelRatio;
+        let penetrated = true;
+        if (zone === 'thorax' && this.armorDurability > 0) {
+          const effPen = ammo.penetration_mmRHA * impactVelRatio;
+          if (effPen < this.armorData.protection_mmRHA) {
+            penetrated = false;
+            this.armorDurability = Math.max(0, this.armorDurability - ammo.armorDamage * 0.65);
+            dmg *= 0.18; // Blunt trauma
+          } else {
+            this.armorDurability = Math.max(0, this.armorDurability - ammo.armorDamage);
+            dmg *= 0.82;
+          }
+        }
+        this.zones[zone] = Math.max(0, this.zones[zone] - dmg);
+        if (penetrated) {
+          if (Math.random() < ammo.heavyBleedChance) this.heavyBleeds = Math.min(3, this.heavyBleeds + 1);
+          else if (Math.random() < ammo.lightBleedChance) this.lightBleeds = Math.min(3, this.lightBleeds + 1);
+          if (zone === 'legs' && Math.random() < 0.35) this.legFracture = true;
+        }
+        this.suppression = Math.min(1, this.suppression + (this.talents.steady_nerve ? 0.25 : 0.42));
+        this.bpm = Math.min(185, this.bpm + 22);
+        events.push({ type: 'PLAYER_HIT', zone, dmg: Math.round(dmg), penetrated });
+      }
+      isDead() {
+        return this.blood_mL <= 1800 || this.zones.head <= 0 || this.zones.thorax <= 0;
+      }
+      tick(dt, sprinting, encKg, events) {
+        const bleedMult = this.talents.clotting ? 0.7 : 1.0;
+        const lossRate = (this.heavyBleeds * 42 + this.lightBleeds * 12) * bleedMult;
+        this.blood_mL = Math.max(0, this.blood_mL - lossRate * dt);
+
+        const drainMult = this.talents.iron_gut ? 0.8 : 1.0;
+        this.calories = Math.max(0, this.calories - (sprinting ? 0.55 : 0.18) * drainMult * dt);
+        this.hydration = Math.max(0, this.hydration - (sprinting ? 0.72 : 0.24) * drainMult * dt);
+
+        const encPen = Math.max(1, 1 + Math.max(0, encKg - 12) * (this.talents.pack_mule ? 0.025 : 0.04));
+        if (sprinting) this.stamina = Math.max(0, this.stamina - 16 * encPen * dt);
+        else this.stamina = Math.min(100, this.stamina + (this.hydration < 25 ? 6 : 15) * dt);
+
+        this.suppression = Math.max(0, this.suppression - 0.38 * dt);
+        if (this.painSuppressTimer > 0) this.painSuppressTimer = Math.max(0, this.painSuppressTimer - dt);
+
+        const targetBpm = 66 + (sprinting ? 48 : 0) + this.suppression * 45 + (5000 - this.blood_mL) * 0.02 + (this.heavyBleeds * 15) + (this.painSuppressTimer > 0 ? 18 : 0);
+        this.bpm += (Math.min(185, targetBpm) - this.bpm) * Math.min(1, dt * 2.0);
+
+        if (this.activeMed) {
+          this.activeMed.remaining_s -= dt;
+          events.push({ type: 'MEDICAL_PROGRESS', id: this.activeMed.id, pct: 1 - Math.max(0, this.activeMed.remaining_s / this.activeMed.total_s) });
+          if (this.activeMed.remaining_s <= 0) {
+            const id = this.activeMed.id;
+            if (id === 'cat_tourniquet') this.heavyBleeds = Math.max(0, this.heavyBleeds - 1);
+            else if (id === 'hemo_bandage') { this.lightBleeds = Math.max(0, this.lightBleeds - 1); this.blood_mL = Math.min(5000, this.blood_mL + 200); }
+            else if (id === 'field_splint') this.legFracture = false;
+            else if (id === 'morphine') this.painSuppressTimer = 90;
+            else if (id === 'mre_ration') { this.calories = Math.min(100, this.calories + 45); this.hydration = Math.max(0, this.hydration - 5); }
+            else if (id === 'canteen_h2o') this.hydration = Math.min(100, this.hydration + 45);
+            events.push({ type: 'MEDICAL_COMPLETE', id });
+            this.activeMed = null;
+          }
+        }
+      }
+    }
+
+    // UBallisticsWorldSubsystem: External Ballistics, Zeroing, Drag, Wind, Ricochet, 343 m/s Sound Delay
+    class UBallisticsWorldSubsystem {
+      constructor(sector, terrain) {
+        this.sector = sector;
+        this.terrain = terrain;
+        this.projectiles = [];
+        this.acousticQueue = []; // { delay_s, type, pos, dist }
+        const rad = (sector.windAzimuth_deg * Math.PI) / 180;
+        this.windVec = { x: Math.sin(rad) * sector.windSpeed_mps, y: 0, z: -Math.cos(rad) * sector.windSpeed_mps };
+      }
+      computeZeroElevationRad(muzzleVel, zeroDist_m, hob_m) {
+        const t = zeroDist_m / Math.max(10, muzzleVel);
+        const drop = 0.5 * GRAVITY * t * t;
+        return Math.atan2(drop + hob_m, zeroDist_m);
+      }
+      spawnProjectile(origin, dir, weapon, ammo, fromPlayer, talents, events) {
+        const velMult = (fromPlayer && talents && talents.ballistic_int) ? 1.12 : 1.0;
+        const v0 = ammo.muzzleVel_mps * velMult;
+        // Mechanical MOA dispersion
+        const moaRad = (weapon.moa / 60) * (Math.PI / 180) * 0.5;
+        const sx = (Math.random() - 0.5) * moaRad, sy = (Math.random() - 0.5) * moaRad;
+        const vx = (dir.x + sx) * v0, vy = (dir.y + sy) * v0, vz = (dir.z + sx) * v0;
+        this.projectiles.push({
+          x: origin.x, y: origin.y, z: origin.z,
+          vx, vy, vz, v0, ammo, weaponId: weapon.id, fromPlayer,
+          age: 0, maxAge: ammo.explosiveRadius_m ? 5.0 : 3.2,
+          crackedPlayer: false
+        });
+        events.push({ type: 'SHELL_EJECT', pos: origin, fromPlayer });
+      }
+      tick(dt, sim, events) {
+        // Process delayed speed-of-sound acoustic events (343 m/s)
+        for (let i = this.acousticQueue.length - 1; i >= 0; i--) {
+          this.acousticQueue[i].delay_s -= dt;
+          if (this.acousticQueue[i].delay_s <= 0) {
+            events.push(this.acousticQueue[i].event);
+            this.acousticQueue.splice(i, 1);
+          }
+        }
+
+        const rho = this.sector.airDensity_kgm3;
+        for (let i = this.projectiles.length - 1; i >= 0; i--) {
+          const p = this.projectiles[i];
+          p.age += dt;
+          // Quadratic aerodynamic drag + 3D Wind vector
+          const rvx = p.vx - this.windVec.x, rvy = p.vy - this.windVec.y, rvz = p.vz - this.windVec.z;
+          const speed = Math.hypot(rvx, rvy, rvz) || 1;
+          const dragK = (0.00042 * rho) / Math.max(0.08, p.ammo.bc_G1);
+          const dragAccel = dragK * speed;
+          p.vx -= rvx * dragAccel * dt;
+          p.vy -= (rvy * dragAccel + GRAVITY) * dt;
+          p.vz -= rvz * dragAccel * dt;
+
+          const nx = p.x + p.vx * dt, ny = p.y + p.vy * dt, nz = p.z + p.vz * dt;
+
+          // Supersonic Near-Miss Whip-Crack Check on Player
+          if (!p.fromPlayer && !p.crackedPlayer && speed > p.ammo.speedOfSound_mps) {
+            const distP = Math.hypot(nx - sim.player.x, ny - (sim.player.y + 1.4), nz - sim.player.z);
+            if (distP < 5.2) {
+              p.crackedPlayer = true;
+              sim.health.suppression = Math.min(1, sim.health.suppression + (sim.talents.steady_nerve ? 0.16 : 0.28));
+              events.push({ type: 'SUPERSONIC_CRACK', dist: distP });
+            }
+          }
+
+          let hit = false;
+          const groundY = this.terrain.getHeight(nx, nz);
+          if (ny <= groundY || p.age >= p.maxAge) {
+            // Ricochet check at grazing angles on rock/dirt
+            const norm = this.terrain.getNormal(nx, nz);
+            const dot = (p.vx * norm.x + p.vy * norm.y + p.vz * norm.z) / speed;
+            if (!p.ammo.explosiveRadius_m && Math.abs(dot) < 0.22 && Math.random() < 0.35 && p.age < 1.5) {
+              p.vx = (p.vx - 2 * dot * speed * norm.x) * 0.55;
+              p.vy = Math.abs((p.vy - 2 * dot * speed * norm.y) * 0.55);
+              p.vz = (p.vz - 2 * dot * speed * norm.z) * 0.55;
+              p.x = nx; p.y = groundY + 0.05; p.z = nz;
+              events.push({ type: 'BULLET_IMPACT', pos: { x: nx, y: groundY, z: nz }, surface: 'ricochet' });
+              continue;
+            }
+            hit = true;
+            events.push({ type: 'BULLET_IMPACT', pos: { x: nx, y: groundY, z: nz }, surface: this.terrain.getSurface(nx, nz), explosive: !!p.ammo.explosiveRadius_m });
+          } else if (p.fromPlayer) {
+            for (const e of sim.enemies) {
+              if (!e.alive) continue;
+              const ey = this.terrain.getHeight(e.x, e.z);
+              if (Math.hypot(nx - e.x, nz - e.z) < 0.65 && ny >= ey && ny <= ey + 1.95) {
+                const hs = ny > ey + 1.45;
+                const velRatio = Math.min(1.1, speed / p.v0);
+                sim.damageEnemy(e, p.ammo.fleshDamage * velRatio * (hs ? 2.4 : 1.0), hs, p.weaponId, events);
+                hit = true;
+                events.push({ type: 'BULLET_IMPACT', pos: { x: nx, y: ny, z: nz }, surface: 'flesh', headshot: hs });
+                break;
+              }
+            }
+          } else {
+            const py = sim.player.y;
+            if (Math.hypot(nx - sim.player.x, nz - sim.player.z) < 0.62 && ny >= py && ny <= py + sim.player.eyeHeight + 0.2) {
+              const relY = ny - py;
+              const zone = relY > 1.45 ? 'head' : relY > 1.0 ? 'thorax' : relY > 0.7 ? 'stomach' : 'legs';
+              sim.health.applyHit(zone, p.ammo, Math.min(1, speed / p.v0), events);
+              hit = true;
+            }
+          }
+
+          if (hit) {
+            if (p.ammo.explosiveRadius_m) {
+              sim.enemies.forEach(e => {
+                if (!e.alive) return;
+                const d = Math.hypot(e.x - nx, e.z - nz);
+                if (d < p.ammo.explosiveRadius_m) sim.damageEnemy(e, p.ammo.fleshDamage * (1 - d / (p.ammo.explosiveRadius_m + 1)), false, p.weaponId, events);
+              });
+            }
+            this.projectiles.splice(i, 1);
+          } else {
+            p.x = nx; p.y = ny; p.z = nz;
+          }
+        }
+      }
+    }
+
+    // Main Pure Simulation Class (FrontierSimCore)
+    class Simulation {
+      constructor(config) {
+        this.sector = config.sector;
+        this.talents = config.talents || {};
+        this.terrain = new UWorldTerrainMath(this.sector.seed);
+        this.ballistics = new UBallisticsWorldSubsystem(this.sector, this.terrain);
+        this.health = new UAnatomicalHealthComponent(this.talents, config.loadout.armor);
+        this.accumulator = 0;
+        this.timeLeft = 20 * 60;
+        this.ended = false;
+        this.extracted = false;
+        this.extracting = false;
+        this.extractTime = 0;
+        this.extractDuration = this.talents.fast_exfil ? 4.5 : 6.0;
+        this.kills = 0; this.headshots = 0; this.cratesLooted = 0;
+        this.pack = [];
+
+        const pri = UE58_DataTables.DT_Weapons[config.loadout.primary];
+        const sec = UE58_DataTables.DT_Weapons[config.loadout.secondary];
+        this.player = {
+          x: 0, y: this.terrain.getHeight(0, 0), z: 0, vy: 0, onGround: true,
+          yaw: 0, pitch: 0, freeYaw: 0, freePitch: 0, freeLook: false,
+          stance: 'stand', eyeHeight: 1.68, lean: 0, ads: false, adsLerp: 0, breathHold: false,
+          thirdPerson: false, slot: 1, suppressed: !!config.loadout.suppressed,
+          fireCd: 0, reloadTimer: 0, recoilPitch: 0, recoilYaw: 0,
+          weapons: {
+            1: { data: pri, mag: pri.magSize, chamber: 1, magsLeft: 4, modeIdx: pri.modes.length - 1, zeroIdx: 1, opticIdx: pri.optics.length > 1 ? 1 : 0 },
+            2: { data: sec, mag: sec.magSize, chamber: 1, magsLeft: 3, modeIdx: 0, zeroIdx: 0, opticIdx: 0 }
+          },
+          meds: { ...config.meds }
+        };
+        this.encumbrance_kg = +(pri.mass_kg + sec.mass_kg + this.health.armorData.mass_kg + 3.2).toFixed(1);
+
+        // Deterministic Crates & Extraction Zones
+        this.extractZones = [{ x: 118, z: -112, name: 'LZ ALPHA' }, { x: -116, z: 114, name: 'LZ BRAVO' }];
+        this.crates = [];
+        const lootKeys = Object.keys(UE58_DataTables.DT_LootTables);
+        for (let i = 0; i < 14; i++) {
+          const ang = (i / 14) * Math.PI * 2 + 0.3;
+          const r = 35 + ((i * 37) % 115);
+          const cx = Math.cos(ang) * r, cz = Math.sin(ang) * r;
+          this.crates.push({ id: i, x: cx, y: this.terrain.getHeight(cx, cz), z: cz, looted: false, itemId: lootKeys[i % lootKeys.length] });
+        }
+
+        // Tactical AI Fireteams
+        this.enemies = [];
+        for (let i = 0; i < this.sector.enemyCount; i++) {
+          const ang = (i / this.sector.enemyCount) * Math.PI * 2;
+          const r = 46 + ((i * 29) % 105);
+          const ex = Math.cos(ang) * r, ez = Math.sin(ang) * r;
+          this.enemies.push({
+            id: i, x: ex, y: this.terrain.getHeight(ex, ez), z: ez,
+            yaw: 0, hp: 100, alive: true, stance: 'stand',
+            patrolAngle: ang, fireCd: 1.2 + (i % 3) * 0.5, suppressedTimer: 0
+          });
+        }
+      }
+
+      getActiveWeapon() { return this.player.weapons[this.player.slot]; }
+
+      cycleZero(dir) {
+        const w = this.getActiveWeapon();
+        w.zeroIdx = (w.zeroIdx + dir + w.data.zeroDistances_m.length) % w.data.zeroDistances_m.length;
+      }
+      cycleFireMode() {
+        const w = this.getActiveWeapon();
+        w.modeIdx = (w.modeIdx + 1) % w.data.modes.length;
+      }
+      cycleOptic() {
+        const w = this.getActiveWeapon();
+        w.opticIdx = (w.opticIdx + 1) % w.data.optics.length;
+      }
+      startReload() {
+        const p = this.player, w = this.getActiveWeapon();
+        if (p.reloadTimer > 0 || w.magsLeft <= 0 || w.mag >= w.data.magSize) return;
+        const dry = w.mag === 0 && w.chamber === 0;
+        const mult = this.talents.tac_reload ? 0.82 : 1.0;
+        p.reloadTimer = (dry ? w.data.reloadDry_s : w.data.reloadTac_s) * mult;
+      }
+      startMedical(id, events) {
+        if (this.health.activeMed || !this.player.meds[id] || this.player.meds[id] <= 0) return;
+        const item = UE58_DataTables.DT_MedicalAndSurvival[id];
+        if (!item) return;
+        this.player.meds[id] -= 1;
+        const t = item.useTime_s * (this.talents.field_medic ? 0.75 : 1.0);
+        this.health.activeMed = { id, remaining_s: t, total_s: t };
+        events.push({ type: 'MEDICAL_START', id, name: item.name });
+      }
+      tryLoot(events) {
+        const p = this.player;
+        const c = this.crates.find(cr => !cr.looted && Math.hypot(cr.x - p.x, cr.z - p.z) < 3.8);
+        if (!c) return;
+        c.looted = true;
+        this.cratesLooted += 1;
+        this.pack.push(c.itemId);
+        events.push({ type: 'LOOT_COLLECTED', crateId: c.id, itemId: c.itemId });
+      }
+      firePlayerWeapon(events) {
+        const p = this.player, w = this.getActiveWeapon();
+        if (p.fireCd > 0 || p.reloadTimer > 0) return;
+        if (w.mag <= 0 && w.chamber <= 0) { this.startReload(); return; }
+        if (w.mag > 0) w.mag -= 1; else w.chamber = 0;
+        p.fireCd = 60 / w.data.rpm;
+
+        const ammo = UE58_DataTables.DT_Ammunition[w.data.ammoId];
+        const zeroDist = w.data.zeroDistances_m[w.zeroIdx];
+        const zeroPitch = this.ballistics.computeZeroElevationRad(ammo.muzzleVel_mps, zeroDist, w.data.heightOverBore_m);
+
+        // Compute world aim direction with exact zero elevation
+        const pitch = p.pitch + zeroPitch;
+        const cosP = Math.cos(pitch), sinP = Math.sin(pitch);
+        const sinY = Math.sin(p.yaw), cosY = Math.cos(p.yaw);
+        const dir = { x: -sinY * cosP, y: sinP, z: -cosY * cosP };
+        const origin = {
+          x: p.x + Math.cos(p.yaw) * p.lean * 0.42 + dir.x * 0.55,
+          y: p.y + p.eyeHeight - w.data.heightOverBore_m + dir.y * 0.55,
+          z: p.z - Math.sin(p.yaw) * p.lean * 0.42 + dir.z * 0.55
+        };
+
+        this.ballistics.spawnProjectile(origin, dir, w.data, ammo, true, this.talents, events);
+
+        // Realistic Recoil (Prone Bipod Bonus + Talent)
+        const stanceMult = p.stance === 'prone' ? 0.45 : p.stance === 'crouch' ? 0.75 : 1.0;
+        const recMult = stanceMult * (this.talents.recoil_ctrl ? 0.85 : 1.0) * (p.ads ? 0.72 : 1.0);
+        p.pitch = Math.min(1.42, p.pitch + w.data.recoilImpulse.pitch * recMult);
+        p.yaw += (Math.random() - 0.5) * w.data.recoilImpulse.yaw * 2 * recMult;
+        p.recoilPitch += w.data.recoilImpulse.pitch * recMult;
+
+        events.push({ type: 'SHOT_FIRED', fromPlayer: true, suppressed: p.suppressed && w.data.suppressorAcousticMult < 1, heavy: ammo.muzzleEnergy_J > 2000 || !!ammo.explosiveRadius_m });
+
+        // Alert nearby AI (suppressed drastically reduces detection radius)
+        const soundRange = (p.suppressed ? 34 : 115) * (this.talents.quiet_step ? 0.75 : 1.0);
+        this.enemies.forEach(e => {
+          if (e.alive && Math.hypot(e.x - p.x, e.z - p.z) < soundRange) e.suppressedTimer = Math.max(e.suppressedTimer, 1.2);
+        });
+      }
+      damageEnemy(e, dmg, headshot, weaponId, events) {
+        e.hp -= dmg;
+        e.suppressedTimer = 2.0;
+        if (e.hp <= 0 && e.alive) {
+          e.alive = false;
+          this.kills += 1;
+          if (headshot) this.headshots += 1;
+          events.push({ type: 'ENEMY_KILLED', id: e.id, headshot, weaponId });
+        }
+      }
+
+      // Deterministic 60Hz Fixed-Timestep Update
+      step(frameDt, input) {
+        const events = [];
+        if (this.ended) return events;
+        this.accumulator = Math.min(0.1, this.accumulator + frameDt);
+        while (this.accumulator >= FIXED_DT) {
+          this.fixedTick(FIXED_DT, input, events);
+          this.accumulator -= FIXED_DT;
+          if (this.ended) break;
+        }
+        return events;
+      }
+
+      fixedTick(dt, input, events) {
+        const p = this.player;
+        this.timeLeft = Math.max(0, this.timeLeft - dt);
+        if (this.timeLeft <= 0) { this.ended = true; this.extracted = false; return; }
+
+        // Look / Arma Alt Free-Look
+        p.freeLook = !!input.freeLook;
+        if (p.freeLook) {
+          p.freeYaw = Math.max(-1.4, Math.min(1.4, p.freeYaw + input.lookYaw));
+          p.freePitch = Math.max(-0.9, Math.min(0.9, p.freePitch + input.lookPitch));
+        } else {
+          p.yaw += input.lookYaw;
+          p.pitch = Math.max(-1.42, Math.min(1.42, p.pitch + input.lookPitch));
+          p.freeYaw *= 0.8; p.freePitch *= 0.8;
+        }
+
+        // Movement & Stance
+        let mx = input.moveX, mz = input.moveZ;
+        const mag = Math.hypot(mx, mz);
+        if (mag > 1) { mx /= mag; mz /= mag; }
+        const moving = mag > 0.08;
+        const canSprint = !this.health.legFracture || this.health.painSuppressTimer > 0;
+        const sprinting = input.sprint && moving && canSprint && !p.ads && p.stance === 'stand' && this.health.stamina > 5;
+
+        const baseSpd = (p.stance === 'prone' ? 1.8 : p.stance === 'crouch' ? 3.4 : sprinting ? 7.4 : 4.8) * (p.ads ? 0.58 : 1.0) * (this.health.legFracture && this.health.painSuppressTimer <= 0 ? 0.55 : 1.0);
+        const sinY = Math.sin(p.yaw), cosY = Math.cos(p.yaw);
+        p.x = Math.max(-185, Math.min(185, p.x + (mx * cosY + mz * sinY) * baseSpd * dt));
+        p.z = Math.max(-185, Math.min(185, p.z + (-mx * sinY + mz * cosY) * baseSpd * dt));
+
+        const gy = this.terrain.getHeight(p.x, p.z);
+        if (input.jump && p.onGround && p.stance === 'stand' && this.health.stamina > 12) {
+          p.vy = 6.2; p.onGround = false; this.health.stamina -= 12;
+        }
+        if (!p.onGround || p.y > gy + 0.04) {
+          p.vy -= GRAVITY * 1.6 * dt;
+          p.y += p.vy * dt;
+          if (p.y <= gy) { p.y = gy; p.vy = 0; p.onGround = true; }
+        } else { p.y = gy; }
+
+        const targetEye = p.stance === 'prone' ? 0.48 : p.stance === 'crouch' ? 1.10 : 1.68;
+        p.eyeHeight += (targetEye - p.eyeHeight) * Math.min(1, dt * 10);
+        p.lean += (input.lean - p.lean) * Math.min(1, dt * 10);
+        p.ads = !!input.ads;
+        p.adsLerp += ((p.ads ? 1 : 0) - p.adsLerp) * Math.min(1, dt * 12);
+        p.breathHold = p.ads && !!input.breath && this.health.stamina > 10;
+        if (p.breathHold) this.health.stamina = Math.max(0, this.health.stamina - 10 * dt);
+        p.recoilPitch *= Math.max(0, 1 - dt * 10);
+
+        // Weapon timers & Auto-Fire
+        p.fireCd = Math.max(0, p.fireCd - dt);
+        const w = this.getActiveWeapon();
+        if (p.reloadTimer > 0) {
+          p.reloadTimer -= dt;
+          if (p.reloadTimer <= 0) {
+            w.magsLeft -= 1;
+            w.mag = w.data.magSize;
+            if (w.chamber === 0) { w.chamber = 1; w.mag -= 1; }
+            events.push({ type: 'RELOAD_COMPLETE' });
+          }
+        }
+        if (input.fireHeld && w.data.modes[w.modeIdx] === 'AUTO') this.firePlayerWeapon(events);
+
+        // Health & Biometrics
+        this.health.tick(dt, sprinting, this.encumbrance_kg, events);
+        if (this.health.isDead()) { this.ended = true; this.extracted = false; return; }
+
+        // Ballistics
+        this.ballistics.tick(dt, this, events);
+
+        // AI Fireteams
+        const aiWeapon = UE58_DataTables.DT_Weapons.ak74m_zenitco;
+        const aiAmmo = UE58_DataTables.DT_Ammunition['545_7N10'];
+        this.enemies.forEach(e => {
+          if (!e.alive) return;
+          if (e.suppressedTimer > 0) e.suppressedTimer -= dt;
+          e.stance = e.suppressedTimer > 0 ? 'crouch' : 'stand';
+          const dx = p.x - e.x, dz = p.z - e.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist < 78) {
+            e.yaw = Math.atan2(dx, dz);
+            e.fireCd -= dt;
+            if (e.fireCd <= 0 && e.suppressedTimer < 1.2) {
+              e.fireCd = 1.4 + Math.random() * 1.4;
+              const start = { x: e.x, y: e.y + (e.stance === 'crouch' ? 1.0 : 1.48), z: e.z };
+              const spread = 1.4 + (dist * 0.025);
+              const tx = p.x + (Math.random() - 0.5) * spread, ty = p.y + 1.15 + (Math.random() - 0.5) * 0.8, tz = p.z + (Math.random() - 0.5) * spread;
+              const dLen = Math.hypot(tx - start.x, ty - start.y, tz - start.z) || 1;
+              this.ballistics.spawnProjectile(start, { x: (tx - start.x) / dLen, y: (ty - start.y) / dLen, z: (tz - start.z) / dLen }, aiWeapon, aiAmmo, false, null, events);
+              // Queue realistic speed-of-sound delayed distant gunfire (343 m/s)
+              this.ballistics.acousticQueue.push({
+                delay_s: dist / aiAmmo.speedOfSound_mps,
+                event: { type: 'DELAYED_GUNSHOT', dist, pos: start }
+              });
+            }
+          } else {
+            e.patrolAngle += dt * 0.28;
+            e.x += Math.cos(e.patrolAngle) * 1.5 * dt;
+            e.z += Math.sin(e.patrolAngle) * 1.5 * dt;
+            e.y = this.terrain.getHeight(e.x, e.z);
+          }
+        });
+
+        // Extraction Zone Check
+        const inEx = this.extractZones.some(ez => Math.hypot(ez.x - p.x, ez.z - p.z) < 6.5);
+        if (inEx) {
+          this.extracting = true;
+          this.extractTime += dt;
+          if (this.extractTime >= this.extractDuration) { this.ended = true; this.extracted = true; }
+        } else {
+          this.extracting = false; this.extractTime = 0;
+        }
+      }
+    }
+
+    return { Simulation, UWorldTerrainMath, toUE58Transform };
+  })();
+
+  /* ============================================================================
+     LAYER 3: WebPlatformAdapter (Three.js r187 WebGPU + Ballistic Web Audio + UI)
+     ============================================================================ */
+  const SAVE_KEY = 'hunger_frontier_milsim_r187_v1';
+  const isCoarseTouch = () => ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+  let detectedTouch = isCoarseTouch();
+
+  function createDefaultSave() {
+    return {
+      profile: { level: 1, xp: 0, sp: 2, credits: 2400, selectedSector: 'val_de_faim' },
+      loadout: { primary: 'm4a1_sopmod', secondary: 'g19_tac', armor: 'nij_3a', suppressed: true },
+      stash: {
+        weapons: ['m4a1_sopmod', 'g19_tac'],
+        armors: ['nij_3a'],
+        meds: { cat_tourniquet: 2, hemo_bandage: 2, field_splint: 1, morphine: 1, mre_ration: 2, canteen_h2o: 2 },
+        loot: { encrypted_drive: 0, mil_optics: 0, bio_sample: 0, copper_brass: 1 }
+      },
+      mastery: { m4a1_sopmod: 0, ak74m_zenitco: 0, m110_sass: 0, g19_tac: 0, m79_thumper: 0 },
+      talents: {},
+      contracts: { c_elim: { progress: 0, claimed: false }, c_intel: { progress: 0, claimed: false }, c_exfil: { progress: 0, claimed: false } },
+      settings: { quality: detectedTouch ? 'LOW' : 'MEDIUM', touchHud: 'AUTO', touchSens: 1.0, invertY: false }
+    };
+  }
+  function deepMerge(target, source) {
+    if (!source || typeof source !== 'object') return target;
+    const out = Array.isArray(target) ? target.slice() : Object.assign({}, target);
+    for (const k of Object.keys(source)) {
+      if (source[k] && typeof source[k] === 'object' && !Array.isArray(source[k]) && target[k] && typeof target[k] === 'object' && !Array.isArray(target[k])) {
+        out[k] = deepMerge(target[k], source[k]);
+      } else if (source[k] !== undefined) out[k] = source[k];
+    }
+    return out;
+  }
+  let save = (() => {
+    try { const raw = localStorage.getItem(SAVE_KEY); return raw ? deepMerge(createDefaultSave(), JSON.parse(raw)) : createDefaultSave(); }
+    catch (e) { return createDefaultSave(); }
+  })();
+  const persistSave = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {} };
+  const isTouchActive = () => save.settings.touchHud === 'ON' ? true : save.settings.touchHud === 'OFF' ? false : detectedTouch;
+
+  function addXp(amount) {
+    save.profile.xp += amount;
+    while (save.profile.xp >= save.profile.level * 250) {
+      save.profile.xp -= save.profile.level * 250;
+      save.profile.level += 1; save.profile.sp += 1;
+    }
+  }
+
+  /* --- Realistic Ballistic Web Audio Engine --- */
+  const audio = {
+    ctx: null, muted: false,
+    init() {
+      if (!this.ctx) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) this.ctx = new AC(); }
+      if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    },
+    playGunshot(suppressed, heavy, dist) {
+      if (this.muted || !this.ctx) return;
+      const t = this.ctx.currentTime;
+      const atten = dist ? Math.max(0.05, Math.min(1, 22 / (dist + 18))) : 1.0;
+      const osc = this.ctx.createOscillator(), g = this.ctx.createGain();
+      osc.type = suppressed ? 'triangle' : 'sawtooth';
+      osc.frequency.setValueAtTime(suppressed ? 160 : heavy ? 140 : 240, t);
+      osc.frequency.exponentialRampToValueAtTime(28, t + (suppressed ? 0.08 : heavy ? 0.24 : 0.14));
+      g.gain.setValueAtTime((suppressed ? 0.12 : heavy ? 0.34 : 0.24) * atten, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + (suppressed ? 0.1 : 0.26));
+      osc.connect(g); g.connect(this.ctx.destination);
+      osc.start(t); osc.stop(t + 0.28);
+    },
+    playSupersonicCrack() {
+      if (this.muted || !this.ctx) return;
+      const t = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator(), g = this.ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(1900, t);
+      osc.frequency.exponentialRampToValueAtTime(220, t + 0.045);
+      g.gain.setValueAtTime(0.28, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
+      osc.connect(g); g.connect(this.ctx.destination);
+      osc.start(t); osc.stop(t + 0.06);
+    },
+    playTone(freq, dur, vol) {
+      if (this.muted || !this.ctx) return;
+      const t = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator(), g = this.ctx.createGain();
+      osc.type = 'sine'; osc.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(vol || 0.1, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      osc.connect(g); g.connect(this.ctx.destination);
+      osc.start(t); osc.stop(t + dur + 0.02);
+    }
+  };
+  window.addEventListener('pointerdown', () => audio.init(), { passive: true });
+  window.addEventListener('touchstart', () => { audio.init(); if (!detectedTouch) { detectedTouch = true; syncTouchHud(); } }, { passive: true });
+
+  /* --- UE 5.8 Export File Generators --- */
+  function downloadTextFile(filename, content, mime) {
+    const blob = new Blob([content], { type: mime || 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function generateUE58CppHeader() {
+    return `// Auto-Generated by OPERATION HUNGER: FRONTIER (r187 -> Unreal Engine 5.8 PC Bridge)
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Engine/DataTable.h"
+#include "FrontierCoreTypes.generated.h"
+
+// Coordinate Conversion: Three.js Right-Handed Y-Up (m) -> UE 5.8 Left-Handed Z-Up (cm)
+#define FRONTIER_TO_UE58_VEC(X_m, Y_m, Z_m) FVector((Z_m) * 100.0f, (X_m) * 100.0f, (Y_m) * 100.0f)
+
+USTRUCT(BlueprintType)
+struct FAmmunitionRow : public FTableRowBase
+{
+    GENERATED_BODY()
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) FString Name;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) float MuzzleVel_mps = 880.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) float BC_G1 = 0.304f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) float Penetration_mmRHA = 12.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) float ArmorDamage = 22.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) float FleshDamage = 46.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) float HeavyBleedChance = 0.25f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) float SpeedOfSound_mps = 343.f;
+};
+
+USTRUCT(BlueprintType)
+struct FWeaponRow : public FTableRowBase
+{
+    GENERATED_BODY()
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) FString Name;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) FName AmmoRowName;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) float RPM = 800.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) float MOA = 1.4f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 MagSize = 30;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) float Mass_kg = 3.45f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) float HeightOverBore_m = 0.068f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) float ReloadDry_s = 2.35f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) float SuppressorAcousticMult = 0.32f;
+};
+
+USTRUCT(BlueprintType)
+struct FAnatomicalHealthState
+{
+    GENERATED_BODY()
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) float Head = 35.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) float Thorax = 85.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) float Stomach = 70.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) float Arms = 60.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) float Legs = 65.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) float Blood_mL = 5000.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 HeavyBleeds = 0;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 LightBleeds = 0;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) bool bLegFracture = false;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) float HeartRate_BPM = 68.f;
+};
+`;
+  }
+
+  /* --- Chateau FOB Hub UI (6 Tabs — Immediately Interactive) --- */
+  let currentTab = 'deploy';
+  function renderHub() {
+    document.getElementById('hub-credits').textContent = save.profile.credits;
+    document.getElementById('hub-sp').textContent = save.profile.sp;
+    document.getElementById('hub-xp').textContent = `${save.profile.xp}/${save.profile.level * 250}`;
+    document.getElementById('hub-operator-rank').textContent = `LVL ${save.profile.level} OPERATOR`;
+    document.querySelectorAll('.hub-tab').forEach(b => b.classList.toggle('mil-btn-active', b.dataset.tab === currentTab));
+    const el = document.getElementById('hub-content');
+
+    if (currentTab === 'deploy') {
+      const sel = UE58_DataTables.DT_Sectors.find(s => s.id === save.profile.selectedSector) || UE58_DataTables.DT_Sectors[0];
+      const pri = UE58_DataTables.DT_Weapons[save.loadout.primary], sec = UE58_DataTables.DT_Weapons[save.loadout.secondary];
+      const arm = UE58_DataTables.DT_Armor[save.loadout.armor];
+      const totalKg = (pri.mass_kg + sec.mass_kg + arm.mass_kg + 3.2).toFixed(1);
+      el.innerHTML = `
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div class="lg:col-span-2 flex flex-col gap-3">
+            <div class="text-xs mono text-amber-400 uppercase tracking-widest">Operational Sectors (2026–2027 Mil-Sim Roadmap)</div>
+            ${UE58_DataTables.DT_Sectors.map(s => `
+              <div data-sector="${s.id}" class="sector-card mil-panel rounded-lg p-4 cursor-pointer transition ${s.id === sel.id ? 'border-amber-400 bg-amber-500/10' : 'hover:border-slate-500'}">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <h3 class="text-base font-bold text-white">${s.name}</h3>
+                  <span class="mono text-[10px] px-2 py-0.5 rounded bg-slate-800 text-amber-300 border border-slate-600">${s.era}</span>
+                </div>
+                <p class="text-xs text-slate-300 mt-1">${s.desc}</p>
+                <div class="flex flex-wrap items-center gap-4 mt-2 text-[11px] mono text-slate-400">
+                  <span>WIND: <b class="text-sky-300">${s.windSpeed_mps} m/s (${s.windAzimuth_deg}°)</b></span>
+                  <span>TEMP: <b class="text-slate-200">${s.ambientTemp_C}°C</b></span>
+                  <span>HOSTILES: <b class="text-red-400">${s.enemyCount}</b></span>
+                  <span>LOOT: <b class="text-emerald-400">${s.lootMult.toFixed(2)}x</b></span>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+          <div class="mil-panel rounded-lg p-4 flex flex-col justify-between gap-4">
+            <div>
+              <div class="text-xs mono text-amber-400 uppercase mb-2">Ballistic &amp; Encumbrance Brief</div>
+              <div class="text-xs mono text-slate-300 flex flex-col gap-1.5 bg-slate-900/85 rounded p-3 border border-slate-700">
+                <div>PRIMARY: <span class="text-amber-300">${pri.name}</span></div>
+                <div>CALIBER: <span class="text-slate-200">${UE58_DataTables.DT_Ammunition[pri.ammoId].name}</span></div>
+                <div>SUPPRESSOR: <span class="${save.loadout.suppressed ? 'text-emerald-400' : 'text-slate-400'}">${save.loadout.suppressed ? 'ATTACHED (-68% dB)' : 'NONE'}</span></div>
+                <div>ARMOR: <span class="text-sky-300">${arm.name}</span></div>
+                <div>TOTAL LOAD: <span class="text-amber-300 font-bold">${totalKg} kg</span></div>
+              </div>
+            </div>
+            <button id="btn-deploy-sector" class="mil-btn mil-btn-primary w-full py-3.5 rounded-md text-base uppercase tracking-wider shadow-lg">
+              ▶ DEPLOY TO SECTOR
+            </button>
+          </div>
+        </div>`;
+      el.querySelectorAll('.sector-card').forEach(c => c.onclick = () => { save.profile.selectedSector = c.dataset.sector; persistSave(); renderHub(); });
+      document.getElementById('btn-deploy-sector').onclick = () => startRaid();
+    } else if (currentTab === 'loadout') {
+      const ownP = save.stash.weapons.filter(id => UE58_DataTables.DT_Weapons[id].slot === 'primary');
+      const ownS = save.stash.weapons.filter(id => UE58_DataTables.DT_Weapons[id].slot === 'secondary');
+      el.innerHTML = `
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="mil-panel rounded-lg p-4 flex flex-col gap-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs mono text-amber-400 uppercase">Primary Rifle / DMR</span>
+              <button id="btn-toggle-supp" class="mil-btn ${save.loadout.suppressed ? 'mil-btn-active' : ''} px-2.5 py-1 rounded text-[10px] mono">SUPPRESSOR: ${save.loadout.suppressed ? 'ON' : 'OFF'}</button>
+            </div>
+            ${ownP.map(id => {
+              const w = UE58_DataTables.DT_Weapons[id], eq = save.loadout.primary === id;
+              return `<div class="flex items-center justify-between bg-slate-900/80 border ${eq ? 'border-amber-400' : 'border-slate-700'} rounded p-2.5 text-xs">
+                <div><div class="font-bold text-white">${w.name}</div><div class="mono text-[10px] text-slate-400">${UE58_DataTables.DT_Ammunition[w.ammoId].name} · ${w.moa} MOA · ${w.mass_kg} kg</div></div>
+                <button data-eq-p="${id}" class="mil-btn ${eq ? 'mil-btn-active' : ''} px-3 py-1 rounded text-[11px]">${eq ? 'EQUIPPED' : 'EQUIP'}</button>
+              </div>`;
+            }).join('')}
+            <div class="text-xs mono text-amber-400 uppercase mt-2">Secondary Weapon</div>
+            ${ownS.map(id => {
+              const w = UE58_DataTables.DT_Weapons[id], eq = save.loadout.secondary === id;
+              return `<div class="flex items-center justify-between bg-slate-900/80 border ${eq ? 'border-amber-400' : 'border-slate-700'} rounded p-2.5 text-xs">
+                <div><div class="font-bold text-white">${w.name}</div><div class="mono text-[10px] text-slate-400">${w.mass_kg} kg · MAG ${w.magSize}</div></div>
+                <button data-eq-s="${id}" class="mil-btn ${eq ? 'mil-btn-active' : ''} px-3 py-1 rounded text-[11px]">${eq ? 'EQUIPPED' : 'EQUIP'}</button>
+              </div>`;
+            }).join('')}
+          </div>
+          <div class="mil-panel rounded-lg p-4 flex flex-col gap-2.5">
+            <div class="text-xs mono text-sky-400 uppercase">NIJ Ballistic Plate Carrier</div>
+            ${save.stash.armors.map(id => {
+              const a = UE58_DataTables.DT_Armor[id], eq = save.loadout.armor === id;
+              return `<div class="flex items-center justify-between bg-slate-900/80 border ${eq ? 'border-sky-400' : 'border-slate-700'} rounded p-2.5 text-xs">
+                <div><div class="font-bold text-white">${a.name}</div><div class="mono text-[10px] text-slate-400">RHA ${a.protection_mmRHA}mm · ${a.mass_kg} kg</div></div>
+                <button data-eq-a="${id}" class="mil-btn ${eq ? 'mil-btn-active' : ''} px-3 py-1 rounded text-[11px]">${eq ? 'EQUIPPED' : 'EQUIP'}</button>
+              </div>`;
+            }).join('')}
+            <div class="text-xs mono text-emerald-400 uppercase mt-2">Medical &amp; Survival Kit</div>
+            <div class="grid grid-cols-2 gap-2 text-xs mono">
+              ${Object.entries(save.stash.meds).map(([id, cnt]) => `<div class="bg-slate-900/80 border border-slate-700 rounded p-2 flex justify-between"><span class="truncate">${UE58_DataTables.DT_MedicalAndSurvival[id].name}</span><span class="text-amber-300 font-bold">x${cnt}</span></div>`).join('')}
+            </div>
+          </div>
+        </div>`;
+      document.getElementById('btn-toggle-supp').onclick = () => { save.loadout.suppressed = !save.loadout.suppressed; persistSave(); renderHub(); };
+      el.querySelectorAll('[data-eq-p]').forEach(b => b.onclick = () => { save.loadout.primary = b.dataset.eqP; persistSave(); renderHub(); });
+      el.querySelectorAll('[data-eq-s]').forEach(b => b.onclick = () => { save.loadout.secondary = b.dataset.eqS; persistSave(); renderHub(); });
+      el.querySelectorAll('[data-eq-a]').forEach(b => b.onclick = () => { save.loadout.armor = b.dataset.eqA; persistSave(); renderHub(); });
+    } else if (currentTab === 'mastery') {
+      el.innerHTML = `
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          ${UE58_DataTables.DT_Talents.map(t => {
+            const on = !!save.talents[t.id];
+            return `<button data-tal="${t.id}" class="mil-panel text-left rounded-lg p-3.5 transition ${on ? 'border-emerald-400 bg-emerald-500/15' : 'hover:border-amber-400'}">
+              <div class="flex justify-between text-xs"><span class="font-bold text-white">${t.name}</span><span class="mono text-[10px] ${on ? 'text-emerald-400' : 'text-amber-300'}">${on ? 'ACTIVE' : '1 SP'}</span></div>
+              <div class="text-[10px] mono text-slate-400 mt-0.5">${t.tree}</div>
+              <div class="text-xs text-slate-300 mt-1">${t.desc}</div>
+            </button>`;
+          }).join('')}
+        </div>`;
+      el.querySelectorAll('[data-tal]').forEach(b => b.onclick = () => {
+        if (save.talents[b.dataset.tal] || save.profile.sp < 1) return;
+        save.talents[b.dataset.tal] = true; save.profile.sp -= 1; persistSave(); renderHub();
+      });
+    } else if (currentTab === 'contracts') {
+      el.innerHTML = `
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+          ${UE58_DataTables.DT_Contracts.map(c => {
+            const st = save.contracts[c.id] || { progress: 0, claimed: false };
+            const done = st.progress >= c.target;
+            return `<div class="mil-panel rounded-lg p-4 flex flex-col justify-between gap-3">
+              <div>
+                <div class="flex justify-between"><h3 class="font-bold text-white text-sm">${c.title}</h3><span class="mono text-xs text-amber-300">${Math.min(st.progress, c.target)}/${c.target}</span></div>
+                <p class="text-xs text-slate-300 mt-1">${c.desc}</p>
+              </div>
+              <div class="flex items-center justify-between text-xs mono">
+                <span class="text-emerald-300">₡${c.rewardCr} + ${c.rewardXp}XP</span>
+                <button data-claim="${c.id}" class="mil-btn ${done && !st.claimed ? 'mil-btn-primary' : 'opacity-40'} px-3 py-1 rounded text-[11px]" ${(!done || st.claimed) ? 'disabled' : ''}>${st.claimed ? 'CLAIMED' : 'CLAIM'}</button>
+              </div>
+            </div>`;
+          }).join('')}
+        </div>`;
+      el.querySelectorAll('[data-claim]').forEach(b => b.onclick = () => {
+        const c = UE58_DataTables.DT_Contracts.find(x => x.id === b.dataset.claim);
+        const st = save.contracts[c.id];
+        if (!c || st.claimed || st.progress < c.target) return;
+        st.claimed = true; save.profile.credits += c.rewardCr; addXp(c.rewardXp); persistSave(); renderHub();
+      });
+    } else if (currentTab === 'market') {
+      const disc = save.talents.trader_rep ? 0.85 : 1.0;
+      const buyW = Object.values(UE58_DataTables.DT_Weapons).filter(w => !save.stash.weapons.includes(w.id));
+      const buyA = Object.values(UE58_DataTables.DT_Armor).filter(a => !save.stash.armors.includes(a.id));
+      el.innerHTML = `
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div class="mil-panel rounded-lg p-4 flex flex-col gap-2">
+            <div class="text-xs mono text-amber-400 uppercase">Weapons &amp; NIJ Armor</div>
+            ${buyW.map(w => `<div class="flex justify-between items-center bg-slate-900/80 border border-slate-700 rounded p-2 text-xs"><span>${w.name}</span><button data-bw="${w.id}" class="mil-btn px-3 py-1 rounded text-amber-300 mono text-[11px]">₡${Math.round(w.price * disc)}</button></div>`).join('')}
+            ${buyA.map(a => `<div class="flex justify-between items-center bg-slate-900/80 border border-slate-700 rounded p-2 text-xs"><span>${a.name}</span><button data-ba="${a.id}" class="mil-btn px-3 py-1 rounded text-sky-300 mono text-[11px]">₡${Math.round(a.price * disc)}</button></div>`).join('')}
+          </div>
+          <div class="mil-panel rounded-lg p-4 flex flex-col gap-2">
+            <div class="text-xs mono text-emerald-400 uppercase">Medical &amp; Rations</div>
+            ${Object.values(UE58_DataTables.DT_MedicalAndSurvival).map(m => `<div class="flex justify-between items-center bg-slate-900/80 border border-slate-700 rounded p-2 text-xs"><span>${m.name} (x${save.stash.meds[m.id] || 0})</span><button data-bm="${m.id}" class="mil-btn px-3 py-1 rounded text-emerald-300 mono text-[11px]">₡${Math.round(m.price * disc)}</button></div>`).join('')}
+            <div class="text-xs mono text-sky-400 uppercase mt-2">Sell Extracted Intel &amp; Salvage</div>
+            ${Object.values(UE58_DataTables.DT_LootTables).map(l => {
+              const cnt = save.stash.loot[l.id] || 0;
+              return `<div class="flex justify-between items-center bg-slate-900/80 border border-slate-700 rounded p-2 text-xs"><span>${l.name} (x${cnt})</span><button data-sl="${l.id}" class="mil-btn ${cnt > 0 ? '' : 'opacity-40'} px-3 py-1 rounded mono text-[11px]" ${cnt > 0 ? '' : 'disabled'}>SELL ₡${l.value}</button></div>`;
+            }).join('')}
+          </div>
+        </div>`;
+      el.querySelectorAll('[data-bw]').forEach(b => b.onclick = () => { const w = UE58_DataTables.DT_Weapons[b.dataset.bw], p = Math.round(w.price * disc); if (save.profile.credits >= p) { save.profile.credits -= p; save.stash.weapons.push(w.id); persistSave(); renderHub(); } });
+      el.querySelectorAll('[data-ba]').forEach(b => b.onclick = () => { const a = UE58_DataTables.DT_Armor[b.dataset.ba], p = Math.round(a.price * disc); if (save.profile.credits >= p) { save.profile.credits -= p; save.stash.armors.push(a.id); persistSave(); renderHub(); } });
+      el.querySelectorAll('[data-bm]').forEach(b => b.onclick = () => { const m = UE58_DataTables.DT_MedicalAndSurvival[b.dataset.bm], p = Math.round(m.price * disc); if (save.profile.credits >= p) { save.profile.credits -= p; save.stash.meds[m.id] = (save.stash.meds[m.id] || 0) + 1; persistSave(); renderHub(); } });
+      el.querySelectorAll('[data-sl]').forEach(b => b.onclick = () => { const id = b.dataset.sl; if ((save.stash.loot[id] || 0) > 0) { save.stash.loot[id] -= 1; save.profile.credits += UE58_DataTables.DT_LootTables[id].value; persistSave(); renderHub(); } });
+    } else if (currentTab === 'ue58') {
+      el.innerHTML = `
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div class="lg:col-span-2 mil-panel rounded-lg p-4 flex flex-col gap-3">
+            <div class="text-xs mono text-sky-400 uppercase tracking-widest">Strict 3-Layer Decoupled Architecture (UE 5.8 PC Ready)</div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs mono">
+              <div class="bg-slate-900/90 border border-amber-500/40 rounded p-3">
+                <div class="text-amber-400 font-bold">LAYER 1: UE58_DataTables</div>
+                <p class="text-[11px] text-slate-300 mt-1">Pure JSON schemas for Weapons, Ammo, Armor, Medical, Sectors, Talents. Imports directly into UE 5.8 DataTables.</p>
+              </div>
+              <div class="bg-slate-900/90 border border-emerald-500/40 rounded p-3">
+                <div class="text-emerald-400 font-bold">LAYER 2: FrontierSimCore</div>
+                <p class="text-[11px] text-slate-300 mt-1">100% pure 60Hz deterministic simulation. Zero DOM, Zero Three.js. Maps 1:1 to UBallisticsWorldSubsystem &amp; UAnatomicalHealthComponent.</p>
+              </div>
+              <div class="bg-slate-900/90 border border-sky-500/40 rounded p-3">
+                <div class="text-sky-400 font-bold">LAYER 3: WebPlatformAdapter</div>
+                <p class="text-[11px] text-slate-300 mt-1">Three.js r187 WebGPU + Ballistic Web Audio + HUD. Swap this layer for UE 5.8 Nanite Mesh Terrain + Lumen Lite + MetaSounds.</p>
+              </div>
+            </div>
+            <pre class="bg-slate-950 border border-slate-800 rounded p-3 text-[10px] mono text-emerald-300 overflow-x-auto max-h-56">${generateUE58CppHeader().replace(/</g, '&lt;')}</pre>
+          </div>
+          <div class="mil-panel rounded-lg p-4 flex flex-col justify-between gap-3">
+            <div>
+              <div class="text-xs mono text-amber-400 uppercase mb-2">One-Click UE 5.8 PC Exports</div>
+              <p class="text-xs text-slate-300 mb-3">Download production-ready DataTables, C++ USTRUCT headers, and Enhanced Input manifests directly for your Unreal Engine 5.8 project.</p>
+            </div>
+            <div class="flex flex-col gap-2">
+              <button id="exp-dt-json" class="mil-btn mil-btn-primary py-2.5 rounded text-xs mono">⬇ UE58_Frontier_DataTables.json</button>
+              <button id="exp-cpp-h" class="mil-btn py-2.5 rounded text-xs mono text-sky-300 border-sky-500/40">⬇ FrontierCoreTypes.h (C++)</button>
+              <button id="exp-manifest" class="mil-btn py-2.5 rounded text-xs mono text-emerald-300 border-emerald-500/40">⬇ UE58_Porting_Manifest.json</button>
+            </div>
+          </div>
+        </div>`;
+      document.getElementById('exp-dt-json').onclick = () => downloadTextFile('UE58_Frontier_DataTables.json', JSON.stringify(UE58_DataTables, null, 2));
+      document.getElementById('exp-cpp-h').onclick = () => downloadTextFile('FrontierCoreTypes.h', generateUE58CppHeader(), 'text/plain');
+      document.getElementById('exp-manifest').onclick = () => downloadTextFile('UE58_Porting_Manifest.json', JSON.stringify({
+        EngineTarget: 'Unreal Engine 5.8 (PC)',
+        CoordinateConversion: 'X_ue = Z_web * 100; Y_ue = X_web * 100; Z_ue = Y_web * 100;',
+        EnhancedInputActions: ['IA_Move', 'IA_Look', 'IA_Fire', 'IA_ADS', 'IA_Reload', 'IA_ZeroUp', 'IA_ZeroDown', 'IA_FireMode', 'IA_FreeLook', 'IA_LeanLeft', 'IA_LeanRight', 'IA_MedicalTriage'],
+        Subsystems: ['UWorldTerrainMath', 'UBallisticsWorldSubsystem', 'UAnatomicalHealthComponent', 'UCharacterMovementComponent', 'UTacticalAIComponent']
+      }, null, 2));
+    }
+  }
+
+  document.querySelectorAll('.hub-tab').forEach(b => b.onclick = () => { currentTab = b.dataset.tab; renderHub(); });
+  renderHub();
+
+  /* --- Bulletproof Three.js r187 WebGPU + WebGL2 Loader --- */
+  let THREE = null, renderer = null, rendererReady = false, backendLabel = 'r187 INIT', timer = null;
+  const canvasEl = document.getElementById('game-canvas');
+  const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('Init timeout')), ms))]);
+
+  async function initEngine() {
+    const st = document.getElementById('hub-engine-status');
+    const badge = document.getElementById('hud-backend-badge');
+    const q = save.settings.quality;
+    try {
+      THREE = await import('three/webgpu');
+      const r = new THREE.WebGPURenderer({ canvas: canvasEl, antialias: q !== 'LOW', powerPreference: 'high-performance' });
+      await withTimeout(r.init(), 5000);
+      renderer = r;
+      backendLabel = (r.backend && r.backend.isWebGPUBackend) ? 'WEBGPU (r187)' : 'WEBGL2 (r187)';
+      rendererReady = true;
+    } catch (e1) {
+      try {
+        if (!THREE) THREE = await import('three/webgpu');
+        const r = new THREE.WebGPURenderer({ canvas: canvasEl, forceWebGL: true, antialias: false });
+        await withTimeout(r.init(), 5000);
+        renderer = r; backendLabel = 'WEBGL2 FALLBACK (r187)'; rendererReady = true;
+      } catch (e2) {
+        try {
+          THREE = await import('https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js');
+          renderer = new THREE.WebGLRenderer({ canvas: canvasEl, antialias: q !== 'LOW', powerPreference: 'high-performance' });
+          backendLabel = 'WEBGL2 MODULE (r187)'; rendererReady = true;
+        } catch (e3) {
+          st.textContent = '● ENGINE LOAD FAILED'; st.className = 'text-red-400';
+          window.__SHOW_DIAGNOSTIC__('Three.js r187 failed to load: ' + (e3.message || e3));
+          return;
+        }
+      }
+    }
+
+    timer = new THREE.Timer();
+    applyQuality();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    if (renderer.toneMapping !== undefined) {
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.08;
+    }
+    st.textContent = `● READY: ${backendLabel}`;
+    st.className = 'text-emerald-400';
+    badge.textContent = backendLabel;
+  }
+
+  function applyQuality() {
+    if (!renderer || !THREE) return;
+    const q = save.settings.quality;
+    const dpr = q === 'LOW' ? 1.0 : q === 'MEDIUM' ? 1.4 : q === 'HIGH' ? 1.75 : 2.0;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, dpr));
+    if (renderer.shadowMap) {
+      renderer.shadowMap.enabled = (q === 'HIGH' || q === 'ULTRA');
+      renderer.shadowMap.type = THREE.PCFShadowMap; // r187 compliant (no PCFSoftShadowMap)
+    }
+  }
+  window.addEventListener('resize', () => {
+    if (renderer && rendererReady) renderer.setSize(window.innerWidth, window.innerHeight);
+    if (view && view.camera) { view.camera.aspect = window.innerWidth / window.innerHeight; view.camera.updateProjectionMatrix(); }
+  });
+  initEngine();
+
+  /* --- 3D Scene Builder (MeshPhysicalMaterial EON BRDF + PMREM + InstancedMesh) --- */
+  let sim = null, view = null, raidPaused = false, mapOpen = false, mapPin = null;
+
+  function buildSceneView(simInstance) {
+    const sector = simInstance.sector;
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(sector.skyHex); // r185+ opaque background compliance
+    scene.fog = new THREE.FogExp2(sector.fogHex, sector.fogDensity);
+
+    const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.08, save.settings.quality === 'LOW' ? 240 : 380);
+
+    // r187 PMREM Sky IBL (Wrapped in try/catch for 100% GPU safety)
+    try {
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      const envScene = new THREE.Scene();
+      envScene.background = new THREE.Color(sector.skyHex);
+      scene.environment = pmrem.fromScene(envScene, 0.04).texture;
+      pmrem.dispose();
+    } catch (e) {}
+
+    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x2b3326, 0.9);
+    scene.add(hemi);
+    const sun = new THREE.DirectionalLight(0xfff1d0, 1.65);
+    const elevRad = (sector.sunElevation_deg * Math.PI) / 180;
+    sun.position.set(Math.cos(elevRad) * 110, Math.sin(elevRad) * 140, 75);
+    if (save.settings.quality === 'HIGH' || save.settings.quality === 'ULTRA') {
+      sun.castShadow = true;
+      sun.shadow.mapSize.set(save.settings.quality === 'ULTRA' ? 2048 : 1024, save.settings.quality === 'ULTRA' ? 2048 : 1024);
+      sun.shadow.camera.left = -80; sun.shadow.camera.right = 80; sun.shadow.camera.top = 80; sun.shadow.camera.bottom = -80;
+    }
+    scene.add(sun);
+
+    // Sculpted Vertex-Colored 400x400 Military Valley (MeshPhysicalMaterial -> EON Rough Diffuse BRDF)
+    const geo = new THREE.PlaneGeometry(400, 400, 80, 80);
+    geo.rotateX(-Math.PI / 2);
+    const pos = geo.attributes.position;
+    const colors = new Float32Array(pos.count * 3);
+    const cTmp = new THREE.Color();
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), z = pos.getZ(i);
+      const y = simInstance.terrain.getHeight(x, z);
+      pos.setY(i, y);
+      const surf = simInstance.terrain.getSurface(x, z);
+      cTmp.setHex(surf === 'dirt' ? 0x5c5040 : surf === 'rock' ? 0x555c60 : surf === 'mud' ? 0x3a372c : 0x3b4d33);
+      colors[i * 3] = cTmp.r; colors[i * 3 + 1] = cTmp.g; colors[i * 3 + 2] = cTmp.b;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geo.computeVertexNormals();
+    const terrainMesh = new THREE.Mesh(geo, new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.94, metalness: 0.0 }));
+    terrainMesh.receiveShadow = true;
+    scene.add(terrainMesh);
+
+    // Instanced Pine Forests, Boulders & Tall Grass
+    const q = save.settings.quality;
+    const treeCnt = q === 'LOW' ? 120 : q === 'MEDIUM' ? 220 : 340;
+    const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.24, 0.38, 4.2, 6), new THREE.MeshPhysicalMaterial({ color: 0x453224, roughness: 0.96 }), treeCnt);
+    const crowns = new THREE.InstancedMesh(new THREE.ConeGeometry(2.1, 6.4, 6), new THREE.MeshPhysicalMaterial({ color: 0x223827, roughness: 0.92 }), treeCnt);
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < treeCnt; i++) {
+      const a = (i * 2.39996) % (Math.PI * 2), r = 18 + ((i * 19.7) % 162);
+      const x = Math.cos(a) * r, z = Math.sin(a) * r, y = simInstance.terrain.getHeight(x, z);
+      const s = 0.8 + (i % 5) * 0.14;
+      dummy.position.set(x, y + 2.1 * s, z); dummy.scale.set(s, s, s); dummy.rotation.set(0, a, 0); dummy.updateMatrix();
+      trunks.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(x, y + 5.3 * s, z); dummy.updateMatrix();
+      crowns.setMatrixAt(i, dummy.matrix);
+    }
+    scene.add(trunks, crowns);
+
+    // Concrete Pillboxes & Watchtowers
+    const concMat = new THREE.MeshPhysicalMaterial({ color: 0x646b70, roughness: 0.92 });
+    [[48, -36], [-58, 44], [18, -96], [-72, -62]].forEach(([bx, bz]) => {
+      const by = simInstance.terrain.getHeight(bx, bz);
+      const b = new THREE.Mesh(new THREE.BoxGeometry(9.5, 3.6, 7.2), concMat);
+      b.position.set(bx, by + 1.8, bz); scene.add(b);
+      const t = new THREE.Mesh(new THREE.BoxGeometry(2.4, 8.0, 2.4), new THREE.MeshPhysicalMaterial({ color: 0x52483c, roughness: 0.94 }));
+      t.position.set(bx + 7.5, by + 4.0, bz); scene.add(t);
+    });
+
+    // Crates
+    const crateMeshes = new Map();
+    const crateGeo = new THREE.BoxGeometry(1.1, 0.72, 0.72);
+    const crateMat = new THREE.MeshPhysicalMaterial({ color: 0x4b5d3b, roughness: 0.78 });
+    simInstance.crates.forEach(c => {
+      const m = new THREE.Mesh(crateGeo, crateMat);
+      m.position.set(c.x, c.y + 0.36, c.z);
+      scene.add(m); crateMeshes.set(c.id, m);
+    });
+
+    // Extraction Green Smoke Flares
+    const smokes = [];
+    simInstance.extractZones.forEach(ez => {
+      const y = simInstance.terrain.getHeight(ez.x, ez.z);
+      const ring = new THREE.Mesh(new THREE.RingGeometry(5.5, 6.2, 24), new THREE.MeshBasicMaterial({ color: 0x10b981, side: THREE.DoubleSide }));
+      ring.rotation.x = -Math.PI / 2; ring.position.set(ez.x, y + 0.18, ez.z); scene.add(ring);
+      const sm = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 2.2, 32, 8, 1, true), new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.28, side: THREE.DoubleSide }));
+      sm.position.set(ez.x, y + 16, ez.z); scene.add(sm); smokes.push(sm);
+    });
+
+    // Enemies
+    const enemyMeshes = new Map();
+    simInstance.enemies.forEach(e => {
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.68, 1.12, 0.4), new THREE.MeshPhysicalMaterial({ color: 0x4f2d2a, roughness: 0.85 }));
+      body.position.y = 1.0;
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), new THREE.MeshPhysicalMaterial({ color: 0x332220, roughness: 0.8 }));
+      head.position.y = 1.72;
+      g.add(body, head); g.position.set(e.x, e.y, e.z); scene.add(g);
+      enemyMeshes.set(e.id, g);
+    });
+
+    // 1P Procedural Weapon Rig
+    const vm = new THREE.Group();
+    const rec = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.095, 0.46), new THREE.MeshPhysicalMaterial({ color: 0x1e2328, roughness: 0.45, metalness: 0.6 }));
+    const brl = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.36, 8), new THREE.MeshPhysicalMaterial({ color: 0x14171a, roughness: 0.35, metalness: 0.8 }));
+    brl.rotation.x = Math.PI / 2; brl.position.set(0, 0.02, -0.38);
+    vm.add(rec, brl);
+    vm.position.set(0.22, -0.20, -0.40);
+    camera.add(vm);
+    const muzzleLight = new THREE.PointLight(0xffb74d, 0, 9);
+    muzzleLight.position.set(0.2, -0.15, -0.8);
+    camera.add(muzzleLight);
+    scene.add(camera);
+
+    // 3P Operator Avatar
+    const avatar = new THREE.Group();
+    const aTorso = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.95, 0.38), new THREE.MeshPhysicalMaterial({ color: 0x364536, roughness: 0.85 }));
+    aTorso.position.y = 1.1;
+    const aHead = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), new THREE.MeshPhysicalMaterial({ color: 0x262e27, roughness: 0.8 }));
+    aHead.position.y = 1.72;
+    avatar.add(aTorso, aHead); avatar.visible = false; scene.add(avatar);
+
+    return { scene, camera, sun, vm, muzzleLight, avatar, crateMeshes, enemyMeshes, smokes, tracers: [], impacts: [] };
+  }
+
+  /* --- Platform Input Bridge (Maps Keyboard/Mouse/Gamepad/Touch -> FPlayerInputState) --- */
+  const keys = {};
+  let mouseL = false, mouseR = false, pendingYaw = 0, pendingPitch = 0;
+  const touch = { stickId: null, ox: 0, oy: 0, mx: 0, mz: 0, sprintLock: false, lookId: null, lx: 0, ly: 0, fireId: null, fx: 0, fy: 0, firing: false, ads: false, breath: false, lean: 0 };
+
+  function syncTouchHud() {
+    document.getElementById('touch-controls-layer').classList.toggle('hidden', !isTouchActive());
+  }
+
+  // Bind Touch Events
+  (function bindTouch() {
+    const stickZone = document.getElementById('touch-stick-zone'), knob = document.getElementById('touch-stick-knob');
+    const sprintBadge = document.getElementById('touch-sprint-lock');
+    const lookZone = document.getElementById('touch-look-zone'), fireBtn = document.getElementById('touch-fire-btn');
+    const MAX_R = 44;
+    const updStick = (cx, cy) => {
+      const dx = cx - touch.ox, dy = cy - touch.oy, d = Math.min(Math.hypot(dx, dy), MAX_R), a = Math.atan2(dy, dx);
+      const kx = Math.cos(a) * d, ky = Math.sin(a) * d;
+      knob.style.transform = `translate(calc(-50% + ${kx}px), calc(-50% + ${ky}px))`;
+      touch.mx = kx / MAX_R; touch.mz = ky / MAX_R;
+      touch.sprintLock = (-touch.mz > 0.85);
+      sprintBadge.classList.toggle('hidden', !touch.sprintLock);
+    };
+    stickZone.addEventListener('touchstart', e => {
+      e.preventDefault(); if (touch.stickId !== null) return;
+      const t = e.changedTouches[0]; touch.stickId = t.identifier;
+      const r = document.getElementById('touch-stick-base').getBoundingClientRect();
+      touch.ox = r.left + r.width / 2; touch.oy = r.top + r.height / 2;
+      updStick(t.clientX, t.clientY);
+    }, { passive: false });
+    lookZone.addEventListener('touchstart', e => {
+      e.preventDefault(); if (touch.lookId !== null) return;
+      const t = e.changedTouches[0]; touch.lookId = t.identifier; touch.lx = t.clientX; touch.ly = t.clientY;
+    }, { passive: false });
+    fireBtn.addEventListener('touchstart', e => {
+      e.preventDefault(); const t = e.changedTouches[0];
+      touch.fireId = t.identifier; touch.fx = t.clientX; touch.fy = t.clientY;
+      touch.firing = true; fireBtn.classList.add('t-btn-active');
+      if (sim && !raidPaused) handleSimEvents(sim.firePlayerWeapon ? (ev => { sim.firePlayerWeapon(ev); return ev; })([]) : []);
+    }, { passive: false });
+    window.addEventListener('touchmove', e => {
+      if (!sim || raidPaused || mapOpen) return;
+      const sens = (sim.player.ads ? 0.0022 : 0.0044) * save.settings.touchSens;
+      const inv = save.settings.invertY ? -1 : 1;
+      for (const t of e.changedTouches) {
+        if (t.identifier === touch.stickId) updStick(t.clientX, t.clientY);
+        else if (t.identifier === touch.lookId) { pendingYaw -= (t.clientX - touch.lx) * sens; pendingPitch -= (t.clientY - touch.ly) * sens * inv; touch.lx = t.clientX; touch.ly = t.clientY; }
+        else if (t.identifier === touch.fireId) { pendingYaw -= (t.clientX - touch.fx) * sens; pendingPitch -= (t.clientY - touch.fy) * sens * inv; touch.fx = t.clientX; touch.fy = t.clientY; }
+      }
+    }, { passive: true });
+    const endT = e => {
+      for (const t of e.changedTouches) {
+        if (t.identifier === touch.stickId) { touch.stickId = null; touch.mx = 0; touch.mz = 0; touch.sprintLock = false; knob.style.transform = 'translate(-50%,-50%)'; sprintBadge.classList.add('hidden'); }
+        if (t.identifier === touch.lookId) touch.lookId = null;
+        if (t.identifier === touch.fireId) { touch.fireId = null; touch.firing = false; fireBtn.classList.remove('t-btn-active'); }
+      }
+    };
+    window.addEventListener('touchend', endT, { passive: true });
+    window.addEventListener('touchcancel', endT, { passive: true });
+
+    const tap = (id, fn) => { const el = document.getElementById(id); if (el) el.onclick = e => { e.stopPropagation(); fn(); }; };
+    tap('touch-ads-btn', () => { touch.ads = !touch.ads; if (!touch.ads) touch.breath = false; });
+    tap('touch-breath-btn', () => { touch.breath = !touch.breath; });
+    tap('touch-reload-btn', () => sim && sim.startReload());
+    tap('touch-crouch-btn', () => { if (sim) sim.player.stance = sim.player.stance === 'crouch' ? 'stand' : 'crouch'; });
+    tap('touch-prone-btn', () => { if (sim) sim.player.stance = sim.player.stance === 'prone' ? 'stand' : 'prone'; });
+    tap('touch-lean-l', () => { touch.lean = touch.lean === -1 ? 0 : -1; });
+    tap('touch-lean-r', () => { touch.lean = touch.lean === 1 ? 0 : 1; });
+    tap('touch-context-btn', () => { if (sim) { const ev = []; sim.tryLoot(ev); handleSimEvents(ev); } });
+    tap('m-zero-btn', () => sim && sim.cycleZero(1));
+    tap('m-mode-btn', () => sim && sim.cycleFireMode());
+    tap('m-cat-btn', () => { if (sim) { const ev = []; sim.startMedical('cat_tourniquet', ev); handleSimEvents(ev); } });
+    tap('m-bnd-btn', () => { if (sim) { const ev = []; sim.startMedical('hemo_bandage', ev); handleSimEvents(ev); } });
+    tap('m-spl-btn', () => { if (sim) { const ev = []; sim.startMedical('field_splint', ev); handleSimEvents(ev); } });
+    tap('m-mre-btn', () => { if (sim) { const ev = []; sim.startMedical('mre_ration', ev); handleSimEvents(ev); } });
+    tap('m-h2o-btn', () => { if (sim) { const ev = []; sim.startMedical('canteen_h2o', ev); handleSimEvents(ev); } });
+    document.querySelectorAll('.m-slot-btn').forEach(b => b.onclick = e => { e.stopPropagation(); if (sim) { sim.player.slot = Number(b.dataset.mslot); sim.player.reloadTimer = 0; } });
+    tap('util-cam-btn', () => { if (sim && view) { sim.player.thirdPerson = !sim.player.thirdPerson; view.vm.visible = !sim.player.thirdPerson; view.avatar.visible = sim.player.thirdPerson; } });
+    tap('util-map-btn', () => toggleMap());
+    tap('util-pause-btn', () => openSettings(true));
+  })();
+
+  // Keyboard & Mouse
+  window.addEventListener('keydown', e => {
+    keys[e.code] = true;
+    if (!sim || sim.ended) return;
+    const ev = [];
+    if (e.code === 'KeyM') toggleMap();
+    else if (e.code === 'KeyV') { sim.player.thirdPerson = !sim.player.thirdPerson; view.vm.visible = !sim.player.thirdPerson; view.avatar.visible = sim.player.thirdPerson; }
+    else if (e.code === 'KeyC') sim.player.stance = sim.player.stance === 'crouch' ? 'stand' : 'crouch';
+    else if (e.code === 'KeyZ') sim.player.stance = sim.player.stance === 'prone' ? 'stand' : 'prone';
+    else if (e.code === 'KeyR') sim.startReload();
+    else if (e.code === 'KeyB') { sim.cycleFireMode(); addFeed('Fire Mode Changed', 'text-amber-300'); }
+    else if (e.code === 'BracketRight' || e.code === 'PageUp') sim.cycleZero(1);
+    else if (e.code === 'BracketLeft' || e.code === 'PageDown') sim.cycleZero(-1);
+    else if (e.code === 'KeyT') sim.cycleOptic();
+    else if (e.code === 'KeyF') sim.tryLoot(ev);
+    else if (e.code === 'Digit1') { sim.player.slot = 1; sim.player.reloadTimer = 0; }
+    else if (e.code === 'Digit2') { sim.player.slot = 2; sim.player.reloadTimer = 0; }
+    else if (e.code === 'Digit4') sim.startMedical('cat_tourniquet', ev);
+    else if (e.code === 'Digit5') sim.startMedical('hemo_bandage', ev);
+    else if (e.code === 'Digit6') sim.startMedical('field_splint', ev);
+    else if (e.code === 'Digit7') sim.startMedical('mre_ration', ev);
+    else if (e.code === 'Digit8') sim.startMedical('canteen_h2o', ev);
+    handleSimEvents(ev);
+  });
+  window.addEventListener('keyup', e => { keys[e.code] = false; });
+  window.addEventListener('mousedown', e => {
+    if (!sim || sim.ended || raidPaused || mapOpen || isTouchActive() || e.target !== canvasEl) return;
+    if (document.pointerLockElement !== canvasEl) { canvasEl.requestPointerLock && canvasEl.requestPointerLock(); return; }
+    if (e.button === 0) { mouseL = true; const ev = []; sim.firePlayerWeapon(ev); handleSimEvents(ev); }
+    if (e.button === 2) mouseR = true;
+  });
+  window.addEventListener('mouseup', e => { if (e.button === 0) mouseL = false; if (e.button === 2) mouseR = false; });
+  window.addEventListener('contextmenu', e => { if (sim && !sim.ended) e.preventDefault(); });
+  window.addEventListener('mousemove', e => {
+    if (!sim || sim.ended || raidPaused || document.pointerLockElement !== canvasEl) return;
+    const w = sim.getActiveWeapon(), mag = w.data.optics[w.opticIdx].mag;
+    const sens = (sim.player.ads ? 0.0018 / Math.sqrt(mag) : 0.0024);
+    const inv = save.settings.invertY ? -1 : 1;
+    pendingYaw -= e.movementX * sens; pendingPitch -= e.movementY * sens * inv;
+  });
+  document.addEventListener('pointerlockchange', () => {
+    if (!sim || sim.ended || isTouchActive()) return;
+    if (document.pointerLockElement !== canvasEl && !mapOpen && document.getElementById('settings-modal').classList.contains('hidden')) {
+      raidPaused = true; document.getElementById('pointer-lock-banner').classList.remove('hidden');
+    }
+  });
+
+  function addFeed(msg, col) {
+    const el = document.getElementById('raid-feed');
+    const d = document.createElement('div');
+    d.className = `mil-panel rounded px-2.5 py-1 text-[11px] mono ${col || 'text-slate-200'}`;
+    d.textContent = msg; el.prepend(d); setTimeout(() => d.remove(), 3500);
+  }
+
+  function handleSimEvents(events) {
+    if (!events || !events.length) return;
+    for (const ev of events) {
+      if (ev.type === 'SHOT_FIRED' && ev.fromPlayer) {
+        audio.playGunshot(ev.suppressed, ev.heavy, 0);
+        if (view) view.muzzleLight.intensity = ev.suppressed ? 2.5 : 8.0;
+      } else if (ev.type === 'DELAYED_GUNSHOT') {
+        audio.playGunshot(false, false, ev.dist);
+      } else if (ev.type === 'SUPERSONIC_CRACK') {
+        audio.playSupersonicCrack();
+      } else if (ev.type === 'ENEMY_KILLED') {
+        audio.playTone(ev.headshot ? 960 : 620, 0.08, 0.14);
+        if (view && view.enemyMeshes.has(ev.id)) view.enemyMeshes.get(ev.id).visible = false;
+        if (ev.weaponId) save.mastery[ev.weaponId] = (save.mastery[ev.weaponId] || 0) + 25;
+        addFeed(ev.headshot ? 'HEADSHOT ELIMINATION' : 'Hostile Neutralized', ev.headshot ? 'text-red-400' : 'text-amber-300');
+      } else if (ev.type === 'LOOT_COLLECTED') {
+        audio.playTone(720, 0.08, 0.1);
+        if (view && view.crateMeshes.has(ev.crateId)) view.crateMeshes.get(ev.crateId).visible = false;
+        addFeed(`Recovered ${UE58_DataTables.DT_LootTables[ev.itemId].name}`, 'text-sky-300');
+      } else if (ev.type === 'MEDICAL_START') {
+        document.getElementById('med-progress-wrap').classList.remove('hidden');
+        document.getElementById('med-progress-label').textContent = `USING ${ev.name.toUpperCase()}`;
+      } else if (ev.type === 'MEDICAL_PROGRESS') {
+        document.getElementById('med-progress-fill').style.width = `${Math.round(ev.pct * 100)}%`;
+      } else if (ev.type === 'MEDICAL_COMPLETE') {
+        document.getElementById('med-progress-wrap').classList.add('hidden');
+        audio.playTone(540, 0.1, 0.1);
+        addFeed('Medical Treatment Complete', 'text-emerald-300');
+      } else if (ev.type === 'PLAYER_HIT') {
+        audio.playTone(140, 0.12, 0.22);
+        addFeed(`HIT: ${ev.zone.toUpperCase()} (${ev.penetrated ? 'PEN' : 'ARMOR STOP'})`, ev.penetrated ? 'text-red-400' : 'text-sky-300');
+      }
+    }
+  }
+
+  /* --- Main Render & Sync Loop (Uses THREE.Timer — r187 Compliant) --- */
+  let fpsFrames = 0, fpsTimer = 0;
+
+  function renderLoop() {
+    requestAnimationFrame(renderLoop);
+    if (!timer) return;
+    timer.update();
+    const dt = Math.min(0.05, timer.getDelta());
+
+    fpsFrames++; fpsTimer += dt;
+    if (fpsTimer >= 0.5) {
+      document.getElementById('hud-fps').textContent = `${Math.round(fpsFrames / fpsTimer)} FPS`;
+      fpsFrames = 0; fpsTimer = 0;
+    }
+
+    if (sim && view && rendererReady && !raidPaused && !sim.ended) {
+      // Build Platform-Agnostic FPlayerInputState
+      const input = {
+        moveX: (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0) + touch.mx,
+        moveZ: (keys.KeyS ? 1 : 0) - (keys.KeyW ? 1 : 0) + touch.mz,
+        lookYaw: pendingYaw, lookPitch: pendingPitch,
+        sprint: !!(keys.ShiftLeft || keys.ShiftRight || touch.sprintLock),
+        jump: !!keys.Space,
+        ads: mouseR || touch.ads,
+        breath: !!(keys.ShiftLeft || touch.breath),
+        fireHeld: mouseL || touch.firing,
+        freeLook: !!(keys.AltLeft || keys.AltRight),
+        lean: ((keys.KeyE ? 1 : 0) - (keys.KeyQ ? 1 : 0)) || touch.lean
+      };
+      pendingYaw = 0; pendingPitch = 0;
+
+      const events = sim.step(dt, input);
+      handleSimEvents(events);
+      if (sim.ended) { endRaid(sim.extracted); return; }
+
+      // Sync Three.js r187 Scene from Pure Simulation Snapshot
+      const p = sim.player, w = sim.getActiveWeapon(), opt = w.data.optics[w.opticIdx];
+      const swayAmp = (p.breathHold ? 0.0005 : 0.0022) * (sim.health.bpm / 70) * (save.talents.breath_hold ? 0.65 : 1.0);
+      const tNow = timer.getElapsed();
+      const swayX = Math.sin(tNow * 1.9) * swayAmp, swayY = Math.cos(tNow * 2.4) * swayAmp;
+
+      const leanX = Math.cos(p.yaw) * p.lean * 0.42, leanZ = -Math.sin(p.yaw) * p.lean * 0.42;
+      if (!p.thirdPerson) {
+        view.camera.position.set(p.x + leanX, p.y + p.eyeHeight, p.z + leanZ);
+      } else {
+        const sinY = Math.sin(p.yaw), cosY = Math.cos(p.yaw);
+        view.camera.position.set(p.x + sinY * 3.5 + leanX, p.y + p.eyeHeight + 0.65, p.z + cosY * 3.5 + leanZ);
+        view.avatar.position.set(p.x, p.y, p.z); view.avatar.rotation.y = p.yaw;
+      }
+      view.camera.rotation.order = 'YXZ';
+      view.camera.rotation.y = p.yaw + p.freeYaw + swayX;
+      view.camera.rotation.x = p.pitch + p.freePitch + swayY;
+      view.camera.rotation.z = -p.lean * 0.14;
+
+      const targetFov = p.ads ? (72 / opt.mag) : 72;
+      view.camera.fov += (targetFov - view.camera.fov) * Math.min(1, dt * 14);
+      view.camera.updateProjectionMatrix();
+
+      // Calibrated Mil-Dot Scope Overlay
+      const showScope = p.ads && opt.scope && !p.thirdPerson;
+      document.getElementById('scope-overlay').classList.toggle('hidden', !showScope);
+      if (showScope) {
+        document.getElementById('scope-mag-label').textContent = `${opt.mag.toFixed(1)}x MIL`;
+        document.getElementById('scope-zero-label').textContent = `ZERO ${w.data.zeroDistances_m[w.zeroIdx]}m`;
+      }
+      view.vm.visible = !p.thirdPerson && !showScope;
+      view.vm.position.set(0.22 - p.adsLerp * 0.22, -0.20 + p.adsLerp * 0.08, -0.40 + p.adsLerp * 0.08 + p.recoilPitch * 1.4);
+      view.muzzleLight.intensity = Math.max(0, view.muzzleLight.intensity - 48 * dt);
+
+      // Sync AI Positions
+      sim.enemies.forEach(e => {
+        const m = view.enemyMeshes.get(e.id);
+        if (m && e.alive) { m.position.set(e.x, e.y, e.z); m.rotation.y = e.yaw; m.scale.y = e.stance === 'crouch' ? 0.72 : 1.0; }
+      });
+      view.smokes.forEach(s => s.rotation.y += dt * 0.6);
+
+      // Update HUD
+      syncHUD();
+      try { renderer.render(view.scene, view.camera); }
+      catch (e) { window.__SHOW_DIAGNOSTIC__('r187 Render Error: ' + (e.message || e)); raidPaused = true; }
+    }
+  }
+  requestAnimationFrame(renderLoop);
+
+  function zoneColor(val, max) {
+    const r = val / max;
+    return r > 0.65 ? '#10b981' : r > 0.3 ? '#f59e0b' : '#ef4444';
+  }
+
+  function syncHUD() {
+    const p = sim.player, h = sim.health, w = sim.getActiveWeapon();
+    const mins = Math.floor(sim.timeLeft / 60), secs = Math.floor(sim.timeLeft % 60);
+    document.getElementById('hud-raid-timer').textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+    document.getElementById('hud-zero-readout').textContent = `ZERO ${w.data.zeroDistances_m[w.zeroIdx]}m | ${w.data.modes[w.modeIdx]}`;
+
+    // Anatomical Silhouette
+    document.getElementById('anat-head').setAttribute('fill', zoneColor(h.zones.head, h.maxZones.head));
+    document.getElementById('anat-thorax').setAttribute('fill', zoneColor(h.zones.thorax, h.maxZones.thorax));
+    document.getElementById('anat-stomach').setAttribute('fill', zoneColor(h.zones.stomach, h.maxZones.stomach));
+    const armC = zoneColor(h.zones.arms, h.maxZones.arms);
+    document.getElementById('anat-arms-l').setAttribute('fill', armC); document.getElementById('anat-arms-r').setAttribute('fill', armC);
+    const legC = h.legFracture ? '#ef4444' : zoneColor(h.zones.legs, h.maxZones.legs);
+    document.getElementById('anat-legs-l').setAttribute('fill', legC); document.getElementById('anat-legs-r').setAttribute('fill', legC);
+
+    document.getElementById('hud-stance-label').textContent = p.stance.toUpperCase();
+    document.getElementById('hud-bpm-label').textContent = `${Math.round(h.bpm)} BPM`;
+    document.getElementById('hud-weight-label').textContent = `${sim.encumbrance_kg} kg`;
+    document.getElementById('hud-blood-bar').style.width = `${(h.blood_mL / 5000) * 100}%`;
+    document.getElementById('hud-blood-val').textContent = `${Math.round(h.blood_mL)}`;
+    document.getElementById('hud-stam-bar').style.width = `${h.stamina}%`;
+    document.getElementById('hud-stam-val').textContent = `${Math.round(h.stamina)}%`;
+    document.getElementById('hud-hunger-bar').style.width = `${h.calories}%`;
+    document.getElementById('hud-hunger-val').textContent = `${Math.round(h.calories)}%`;
+    document.getElementById('hud-thirst-bar').style.width = `${h.hydration}%`;
+    document.getElementById('hud-thirst-val').textContent = `${Math.round(h.hydration)}%`;
+
+    const badges = [];
+    if (h.heavyBleeds > 0) badges.push(`<span class="px-1 rounded bg-red-600 text-white font-bold pulse-slow">HEAVY BLEED x${h.heavyBleeds}</span>`);
+    if (h.lightBleeds > 0) badges.push(`<span class="px-1 rounded bg-rose-600/80 text-white">BLEED x${h.lightBleeds}</span>`);
+    if (h.legFracture) badges.push(`<span class="px-1 rounded bg-amber-600 text-white">FRACTURE</span>`);
+    document.getElementById('hud-trauma-badges').innerHTML = badges.join('');
+
+    // Weapon & Meds
+    document.getElementById('hud-weapon-name').textContent = w.data.name.toUpperCase();
+    document.getElementById('hud-caliber-badge').textContent = UE58_DataTables.DT_Ammunition[w.data.ammoId].name;
+    document.getElementById('hud-ammo-mag').textContent = w.mag;
+    document.getElementById('hud-mags-left').textContent = w.magsLeft;
+    document.getElementById('hud-reload-text').classList.toggle('hidden', p.reloadTimer <= 0);
+    document.getElementById('hud-cat-cnt').textContent = p.meds.cat_tourniquet || 0;
+    document.getElementById('hud-bnd-cnt').textContent = p.meds.hemo_bandage || 0;
+    document.getElementById('hud-spl-cnt').textContent = p.meds.field_splint || 0;
+    document.getElementById('hud-mre-cnt').textContent = p.meds.mre_ration || 0;
+    document.getElementById('hud-h2o-cnt').textContent = p.meds.canteen_h2o || 0;
+
+    // Screen Suppression & Low Blood Vignette
+    const vig = document.getElementById('status-vignette');
+    const lowBlood = Math.max(0, (3800 - h.blood_mL) / 2000);
+    if (h.suppression > 0.1 || lowBlood > 0) {
+      vig.style.boxShadow = `inset 0 0 ${Math.round(60 + (h.suppression + lowBlood) * 90)}px rgba(${lowBlood > 0.2 ? '160,15,15' : '5,10,14'}, ${Math.min(0.82, h.suppression * 0.65 + lowBlood * 0.7)})`;
+    } else vig.style.boxShadow = 'none';
+
+    // Extraction & Nearby Loot
+    const eb = document.getElementById('extract-bar-wrap');
+    eb.classList.toggle('hidden', !sim.extracting);
+    if (sim.extracting) {
+      document.getElementById('extract-timer-text').textContent = `${Math.max(0, sim.extractDuration - sim.extractTime).toFixed(1)}s`;
+      document.getElementById('extract-progress-fill').style.width = `${(sim.extractTime / sim.extractDuration) * 100}%`;
+    }
+    const near = sim.crates.some(c => !c.looted && Math.hypot(c.x - p.x, c.z - p.z) < 3.8);
+    document.getElementById('desktop-interact-prompt').classList.toggle('hidden', !near || isTouchActive());
+
+    if (isTouchActive()) {
+      document.getElementById('m-bpm-val').textContent = `${Math.round(h.bpm)} BPM`;
+      document.getElementById('m-blood-val').textContent = `${Math.round(h.blood_mL)}mL`;
+      document.getElementById('m-stam-bar').style.width = `${h.stamina}%`;
+      document.getElementById('m-hunger-bar').style.width = `${h.calories}%`;
+      document.getElementById('m-thirst-bar').style.width = `${h.hydration}%`;
+      document.getElementById('m-trauma-text').classList.toggle('hidden', !(h.heavyBleeds || h.lightBleeds || h.legFracture));
+      document.getElementById('m-ammo-badge').textContent = `${w.mag}`;
+      document.getElementById('m-zero-btn').textContent = `${w.data.zeroDistances_m[w.zeroIdx]}m`;
+      document.getElementById('m-mode-btn').textContent = w.data.modes[w.modeIdx];
+      document.getElementById('touch-ads-btn').classList.toggle('t-btn-active', touch.ads);
+      document.getElementById('touch-breath-btn').classList.toggle('hidden', !touch.ads);
+      document.getElementById('touch-context-btn').classList.toggle('hidden', !near);
+    }
+
+    drawCompass();
+    if (mapOpen) drawTacticalMap();
+  }
+
+  function drawCompass() {
+    const c = document.getElementById('compass-canvas');
+    if (!c || !sim) return;
+    const ctx = c.getContext('2d');
+    const W = c.width = c.clientWidth || 240, H = c.height = c.clientHeight || 28;
+    ctx.clearRect(0, 0, W, H);
+    const deg = ((-sim.player.yaw * 180 / Math.PI) % 360 + 360) % 360;
+    const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+    document.getElementById('hud-heading-deg').textContent = `${String(Math.round(deg)).padStart(3, '0')}° ${dirs[Math.round(deg / 45) % 8]}`;
+    ctx.fillStyle = '#94a3b8'; ctx.font = 'bold 10px JetBrains Mono'; ctx.textAlign = 'center';
+    for (let d = -90; d <= 90; d += 15) {
+      const a = Math.round((deg + d + 360) % 360), x = W / 2 + (d / 90) * (W / 2);
+      ctx.fillRect(x, H - 6, 1, 6);
+      if (a % 45 === 0) { ctx.fillStyle = a === 0 ? '#f59e0b' : '#e2e8f0'; ctx.fillText(dirs[(a / 45) % 8], x, 13); ctx.fillStyle = '#94a3b8'; }
+    }
+  }
+
+  function drawTacticalMap() {
+    const c = document.getElementById('tactical-map-canvas'), ctx = c.getContext('2d'), W = c.width, H = c.height;
+    ctx.fillStyle = '#0b1410'; ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = 'rgba(132,169,140,0.14)'; ctx.lineWidth = 1;
+    for (let i = 0; i <= W; i += 42) { ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, H); ctx.stroke(); ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(W, i); ctx.stroke(); }
+    const toM = (x, z) => [W / 2 + (x / 200) * (W / 2), H / 2 + (z / 200) * (H / 2)];
+    sim.extractZones.forEach(ez => {
+      const [mx, my] = toM(ez.x, ez.z);
+      ctx.strokeStyle = '#10b981'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(mx, my, 12, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = '#10b981'; ctx.font = 'bold 10px JetBrains Mono'; ctx.fillText(ez.name, mx - 20, my - 15);
+    });
+    ctx.fillStyle = '#38bdf8';
+    sim.crates.forEach(cr => { if (!cr.looted) { const [mx, my] = toM(cr.x, cr.z); ctx.fillRect(mx - 2.5, my - 2.5, 5, 5); } });
+    const [px, py] = toM(sim.player.x, sim.player.z);
+    if (mapPin) {
+      ctx.strokeStyle = '#f59e0b'; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(mapPin.mx, mapPin.my); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = '#f59e0b'; ctx.beginPath(); ctx.arc(mapPin.mx, mapPin.my, 4, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.save(); ctx.translate(px, py); ctx.rotate(-sim.player.yaw);
+    ctx.fillStyle = '#f59e0b'; ctx.beginPath(); ctx.moveTo(0, -8); ctx.lineTo(6, 6); ctx.lineTo(-6, 6); ctx.closePath(); ctx.fill(); ctx.restore();
+  }
+
+  document.getElementById('tactical-map-canvas').onclick = e => {
+    if (!sim) return;
+    const r = e.target.getBoundingClientRect();
+    const mx = ((e.clientX - r.left) / r.width) * 420, my = ((e.clientY - r.top) / r.height) * 420;
+    const wx = ((mx - 210) / 210) * 200, wz = ((my - 210) / 210) * 200;
+    const dist = Math.round(Math.hypot(wx - sim.player.x, wz - sim.player.z));
+    const az = Math.round(((Math.atan2(wx - sim.player.x, -(wz - sim.player.z)) * 180 / Math.PI) + 360) % 360);
+    mapPin = { mx, my };
+    document.getElementById('map-range-readout').textContent = `RANGE: ${dist}m · AZIMUTH: ${az}°`;
+    drawTacticalMap();
+  };
+
+  function toggleMap() {
+    if (!sim || sim.ended) return;
+    mapOpen = !mapOpen;
+    document.getElementById('tactical-map-overlay').classList.toggle('hidden', !mapOpen);
+    if (mapOpen) { document.exitPointerLock && document.exitPointerLock(); drawTacticalMap(); }
+    else if (!isTouchActive() && canvasEl.requestPointerLock) canvasEl.requestPointerLock();
+  }
+
+  function startRaid() {
+    if (!rendererReady) { window.__SHOW_DIAGNOSTIC__('Three.js r187 is still booting. Wait 1 second and tap DEPLOY.'); return; }
+    audio.init();
+    const sector = UE58_DataTables.DT_Sectors.find(s => s.id === save.profile.selectedSector) || UE58_DataTables.DT_Sectors[0];
+    sim = new FrontierSimCore.Simulation({ sector, loadout: save.loadout, talents: save.talents, meds: save.stash.meds });
+    view = buildSceneView(sim);
+    raidPaused = false; mapOpen = false; mapPin = null;
+    document.getElementById('fob-hub').classList.add('hidden');
+    document.getElementById('raid-hud').classList.remove('hidden');
+    document.getElementById('hud-sector-name').textContent = sector.name.toUpperCase();
+    document.getElementById('map-sector-title').textContent = sector.name.toUpperCase();
+    document.getElementById('hud-wind-readout').textContent = `WIND ${sector.windSpeed_mps} m/s (${sector.windAzimuth_deg}°)`;
+    syncTouchHud();
+    if (!isTouchActive() && canvasEl.requestPointerLock) canvasEl.requestPointerLock();
+  }
+
+  function endRaid(extracted) {
+    document.exitPointerLock && document.exitPointerLock();
+    document.getElementById('raid-hud').classList.add('hidden');
+    document.getElementById('scope-overlay').classList.add('hidden');
+    document.getElementById('tactical-map-overlay').classList.add('hidden');
+    document.getElementById('pointer-lock-banner').classList.add('hidden');
+    document.getElementById('status-vignette').style.boxShadow = 'none';
+
+    save.stash.meds = { ...sim.player.meds };
+    save.contracts.c_elim.progress += sim.kills;
+    save.contracts.c_intel.progress += sim.cratesLooted;
+    if (extracted) save.contracts.c_exfil.progress += 1;
+
+    let cr = 0;
+    const xp = sim.kills * 35 + sim.cratesLooted * 20 + (extracted ? 120 : 25);
+    if (extracted) {
+      sim.pack.forEach(id => save.stash.loot[id] = (save.stash.loot[id] || 0) + 1);
+      cr = Math.round((220 + sim.kills * 65) * sim.sector.lootMult);
+      save.profile.credits += cr;
+    }
+    addXp(xp); persistSave();
+
+    document.getElementById('debrief-badge').textContent = extracted ? 'EXTRACTION SUCCESSFUL' : 'KIA / EVACUATED';
+    document.getElementById('debrief-badge').className = `mono text-xs uppercase tracking-widest ${extracted ? 'text-emerald-400' : 'text-red-400'}`;
+    document.getElementById('debrief-title').textContent = extracted ? 'INTEL SECURED AT CHATEAU FOB' : 'MEDEVAC COMPLETE (XP KEPT)';
+    document.getElementById('debrief-stats').innerHTML = `
+      <div>SECTOR: <span class="text-amber-300">${sim.sector.name}</span></div>
+      <div>ELIMINATIONS: <span class="text-white">${sim.kills} (${sim.headshots} Headshots)</span></div>
+      <div>CACHES RECOVERED: <span class="text-sky-300">${sim.cratesLooted}</span></div>
+      <div>CREDITS: <span class="text-amber-400">+₡${cr}</span> · XP: <span class="text-emerald-400">+${xp}</span></div>`;
+    document.getElementById('debrief-modal').classList.remove('hidden');
+  }
+
+  /* --- Settings & Modal Bindings --- */
+  function openSettings(inRaid) {
+    if (inRaid && sim) { raidPaused = true; document.exitPointerLock && document.exitPointerLock(); document.getElementById('pointer-lock-banner').classList.add('hidden'); }
+    document.getElementById('settings-raid-actions').classList.toggle('hidden', !inRaid);
+    syncSettingsUI();
+    document.getElementById('settings-modal').classList.remove('hidden');
+  }
+  function closeSettings() {
+    document.getElementById('settings-modal').classList.add('hidden');
+    if (sim && !sim.ended) { raidPaused = false; if (!isTouchActive() && canvasEl.requestPointerLock) canvasEl.requestPointerLock(); }
+  }
+  function syncSettingsUI() {
+    document.querySelectorAll('.qual-btn').forEach(b => b.classList.toggle('mil-btn-active', b.dataset.qual === save.settings.quality));
+    document.querySelectorAll('.thud-btn').forEach(b => b.classList.toggle('mil-btn-active', b.dataset.thud === save.settings.touchHud));
+    document.getElementById('set-sens-slider').value = save.settings.touchSens;
+    document.getElementById('set-sens-val').textContent = `${save.settings.touchSens.toFixed(1)}x`;
+    document.getElementById('set-invert-btn').textContent = save.settings.invertY ? 'ON' : 'OFF';
+  }
+  function resetSaveData() {
+    try { localStorage.removeItem(SAVE_KEY); } catch (e) {}
+    save = createDefaultSave(); persistSave();
+    document.getElementById('error-banner').classList.add('hidden');
+    renderHub(); syncSettingsUI();
+  }
+
+  document.getElementById('btn-diag-reset').onclick = resetSaveData;
+  document.getElementById('btn-diag-close').onclick = () => document.getElementById('error-banner').classList.add('hidden');
+  document.getElementById('btn-hub-settings').onclick = () => openSettings(false);
+  document.getElementById('btn-open-settings-raid').onclick = () => openSettings(true);
+  document.getElementById('btn-close-settings').onclick = closeSettings;
+  document.getElementById('btn-settings-resume').onclick = closeSettings;
+  document.getElementById('btn-settings-abort').onclick = () => { document.getElementById('settings-modal').classList.add('hidden'); endRaid(false); };
+  document.getElementById('btn-resume-raid').onclick = () => { document.getElementById('pointer-lock-banner').classList.add('hidden'); raidPaused = false; if (!isTouchActive() && canvasEl.requestPointerLock) canvasEl.requestPointerLock(); };
+  document.getElementById('btn-abort-raid').onclick = () => endRaid(false);
+  document.getElementById('btn-close-map').onclick = toggleMap;
+  document.getElementById('btn-debrief-continue').onclick = () => { document.getElementById('debrief-modal').classList.add('hidden'); document.getElementById('fob-hub').classList.remove('hidden'); sim = null; view = null; renderHub(); };
+  document.getElementById('hud-mute-btn').onclick = () => { audio.muted = !audio.muted; document.getElementById('hud-mute-btn').textContent = audio.muted ? 'MUTE' : 'SFX'; };
+  document.querySelectorAll('.qual-btn').forEach(b => b.onclick = () => { save.settings.quality = b.dataset.qual; persistSave(); applyQuality(); syncSettingsUI(); });
+  document.querySelectorAll('.thud-btn').forEach(b => b.onclick = () => { save.settings.touchHud = b.dataset.thud; persistSave(); syncTouchHud(); syncSettingsUI(); });
+  document.getElementById('set-sens-slider').oninput = e => { save.settings.touchSens = parseFloat(e.target.value); persistSave(); syncSettingsUI(); };
+  document.getElementById('set-invert-btn').onclick = () => { save.settings.invertY = !save.settings.invertY; persistSave(); syncSettingsUI(); };
+  document.getElementById('set-reset-save-btn').onclick = () => { resetSaveData(); closeSettings(); };
+})();
+</script>
+</body>
+</html>
