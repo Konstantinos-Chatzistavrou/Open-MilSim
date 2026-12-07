@@ -1,0 +1,62 @@
+{
+  "unarmored": {
+    "id": "unarmored",
+    "name": "Recon Chest Rig (Unarmored)",
+    "level": 0,
+    "massKg": 0.8,
+    "maxIntegrity": 0,
+    "stops": [],
+    "ceramicBrittle": false,
+    "description": "Zero ballistic plates. Lowest Pandolf metabolic load for rapid movement."
+  },
+  "nij_hg1": {
+    "id": "nij_hg1",
+    "name": "NIJ HG1 Patrol Soft Vest",
+    "level": 1,
+    "massKg": 1.8,
+    "maxIntegrity": 60,
+    "stops": ["HG1"],
+    "ceramicBrittle": false,
+    "description": "Aramid soft armor rated for 9x19mm and .45 Auto."
+  },
+  "nij_hg2": {
+    "id": "nij_hg2",
+    "name": "NIJ HG2 Tactical Soft Vest",
+    "level": 2,
+    "massKg": 2.6,
+    "maxIntegrity": 75,
+    "stops": ["HG1", "HG2"],
+    "ceramicBrittle": false,
+    "description": "Reinforced soft armor stopping handgun and PDW threats."
+  },
+  "nij_rf1": {
+    "id": "nij_rf1",
+    "name": "NIJ RF1 UHMWPE Plate Carrier",
+    "level": 3,
+    "massKg": 5.4,
+    "maxIntegrity": 95,
+    "stops": ["HG1", "HG2", "RF1"],
+    "ceramicBrittle": false,
+    "description": "Standard-issue lightweight rifle plate stopping 5.56 and 7.62x39."
+  },
+  "nij_rf2": {
+    "id": "nij_rf2",
+    "name": "NIJ RF2 Composite Plate Carrier",
+    "level": 4,
+    "massKg": 7.2,
+    "maxIntegrity": 90,
+    "stops": ["HG1", "HG2", "RF1", "RF2"],
+    "ceramicBrittle": false,
+    "description": "Standard-issue heavy rifle plate rated for 7.62x51mm NATO ball."
+  },
+  "nij_rf3": {
+    "id": "nij_rf3",
+    "name": "NIJ RF3 Ceramic AP Plate",
+    "level": 5,
+    "massKg": 9.8,
+    "maxIntegrity": 70,
+    "stops": ["HG1", "HG2", "RF1", "RF2", "RF3"],
+    "ceramicBrittle": true,
+    "description": "High-mass alumina ceramic armor stopping magnum AP rounds at heavy stamina cost."
+  }
+}

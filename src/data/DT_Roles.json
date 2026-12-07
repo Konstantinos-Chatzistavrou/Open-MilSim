@@ -1,0 +1,122 @@
+{
+  "role_rifleman": {
+    "id": "role_rifleman",
+    "name": "Standard Rifleman",
+    "callsignCode": "RFL-01",
+    "description": "Free standard-issue infantry kit. Balanced NIJ RF1 plate and 5.56x45mm carbine available from hour zero.",
+    "requiredQualificationId": null,
+    "primaryWeaponId": "wpn_ar_c4a",
+    "secondaryWeaponId": "wpn_pist_p9x",
+    "armorId": "nij_rf1",
+    "standardIssueMags": 6,
+    "medicalKit": {
+      "cat_tourniquet": 2,
+      "hemostatic_gauze": 2,
+      "field_splint": 1,
+      "analgesic_autoinj": 1,
+      "canteen_water": 1
+    }
+  },
+  "role_medic": {
+    "id": "role_medic",
+    "name": "Combat Medic (TCCC)",
+    "callsignCode": "MED-02",
+    "description": "Carries full trauma resuscitation kit (IV saline, extra tourniquets and hemostatics) with compact carbine.",
+    "requiredQualificationId": "qual_tccc",
+    "primaryWeaponId": "wpn_ar_k545m",
+    "secondaryWeaponId": "wpn_pist_m9fs",
+    "armorId": "nij_rf1",
+    "standardIssueMags": 4,
+    "medicalKit": {
+      "cat_tourniquet": 4,
+      "hemostatic_gauze": 4,
+      "field_splint": 2,
+      "saline_iv": 3,
+      "analgesic_autoinj": 2,
+      "canteen_water": 1
+    }
+  },
+  "role_marksman": {
+    "id": "role_marksman",
+    "name": "Designated Marksman",
+    "callsignCode": "DMR-03",
+    "description": "Horizontal role focused on 300m-800m precision fire with FFP optics and DOPE rangefinding.",
+    "requiredQualificationId": "qual_marksman",
+    "primaryWeaponId": "wpn_dmr_m110s",
+    "secondaryWeaponId": "wpn_pist_p9x",
+    "armorId": "nij_hg2",
+    "standardIssueMags": 5,
+    "medicalKit": {
+      "cat_tourniquet": 2,
+      "hemostatic_gauze": 1,
+      "analgesic_autoinj": 1,
+      "field_ration": 1,
+      "canteen_water": 1
+    }
+  },
+  "role_sniper": {
+    "id": "role_sniper",
+    "name": "Long-Range Reconnaissance Sniper",
+    "callsignCode": "REC-04",
+    "description": "Light unarmored rig for low metabolic drain; bolts .338 magnum for 800m+ Coriolis and spin-drift engagements.",
+    "requiredQualificationId": "qual_long_range",
+    "primaryWeaponId": "wpn_bolt_sv338",
+    "secondaryWeaponId": "wpn_pist_p9x",
+    "armorId": "unarmored",
+    "standardIssueMags": 6,
+    "medicalKit": {
+      "cat_tourniquet": 2,
+      "hemostatic_gauze": 1,
+      "field_ration": 1,
+      "canteen_water": 1
+    }
+  },
+  "role_auto_rifleman": {
+    "id": "role_auto_rifleman",
+    "name": "Automatic Rifleman",
+    "callsignCode": "SAW-05",
+    "description": "Sustained suppression role with belt-fed 5.56mm SAW and heavy thermal barrel mass.",
+    "requiredQualificationId": "qual_heavy_weapons",
+    "primaryWeaponId": "wpn_lmg_saw556",
+    "secondaryWeaponId": "wpn_pist_m9fs",
+    "armorId": "nij_rf2",
+    "standardIssueMags": 3,
+    "medicalKit": {
+      "cat_tourniquet": 2,
+      "hemostatic_gauze": 2,
+      "canteen_water": 1
+    }
+  },
+  "role_breacher": {
+    "id": "role_breacher",
+    "name": "Close-Quarters Breacher",
+    "callsignCode": "BRC-06",
+    "description": "CQB specialist carrying semi-auto 12-gauge 00 buckshot and NIJ RF2 armor.",
+    "requiredQualificationId": "qual_cqb",
+    "primaryWeaponId": "wpn_shot_m1014g",
+    "secondaryWeaponId": "wpn_pist_m1911",
+    "armorId": "nij_rf2",
+    "standardIssueMags": 6,
+    "medicalKit": {
+      "cat_tourniquet": 2,
+      "hemostatic_gauze": 2,
+      "field_splint": 1
+    }
+  },
+  "role_anti_armor": {
+    "id": "role_anti_armor",
+    "name": "Anti-Armor Specialist",
+    "callsignCode": "AT-07",
+    "description": "Heavy launcher role pairing compact PDW with 85mm recoilless HEAT launcher.",
+    "requiredQualificationId": "qual_heavy_weapons",
+    "primaryWeaponId": "wpn_smg_pdw46",
+    "secondaryWeaponId": "wpn_lnch_at7",
+    "armorId": "nij_rf1",
+    "standardIssueMags": 4,
+    "medicalKit": {
+      "cat_tourniquet": 2,
+      "hemostatic_gauze": 1,
+      "canteen_water": 1
+    }
+  }
+}

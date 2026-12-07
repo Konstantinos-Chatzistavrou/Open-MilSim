@@ -1,0 +1,72 @@
+{
+  "cat_tourniquet": {
+    "id": "cat_tourniquet",
+    "name": "CAT Tourniquet",
+    "useSec": 3.0,
+    "massKg": 0.12,
+    "kcal": 0,
+    "h2oMl": 0,
+    "category": "trauma",
+    "description": "Arrests one arterial limb hemorrhage."
+  },
+  "hemostatic_gauze": {
+    "id": "hemostatic_gauze",
+    "name": "Hemostatic Combat Gauze",
+    "useSec": 2.8,
+    "massKg": 0.10,
+    "kcal": 0,
+    "h2oMl": 0,
+    "category": "trauma",
+    "description": "Packs and stops one venous or junctional bleed."
+  },
+  "field_splint": {
+    "id": "field_splint",
+    "name": "Malleable Field Splint",
+    "useSec": 3.8,
+    "massKg": 0.25,
+    "kcal": 0,
+    "h2oMl": 0,
+    "category": "trauma",
+    "description": "Stabilizes lower-limb fracture to restore walking speed."
+  },
+  "saline_iv": {
+    "id": "saline_iv",
+    "name": "500mL Saline IV Bag",
+    "useSec": 4.5,
+    "massKg": 0.55,
+    "kcal": 0,
+    "h2oMl": 250,
+    "category": "fluid",
+    "description": "Restores +500 mL circulating blood volume and stabilizes ATLS shock."
+  },
+  "analgesic_autoinj": {
+    "id": "analgesic_autoinj",
+    "name": "Analgesic Auto-Injector",
+    "useSec": 1.6,
+    "massKg": 0.08,
+    "kcal": 0,
+    "h2oMl": 0,
+    "category": "analgesic",
+    "description": "Suppresses pain-induced weapon sway for 90 seconds."
+  },
+  "field_ration": {
+    "id": "field_ration",
+    "name": "Field Ration Entree",
+    "useSec": 3.6,
+    "massKg": 0.45,
+    "kcal": 1250,
+    "h2oMl": -50,
+    "category": "sustenance",
+    "description": "Replenishes +1250 kcal metabolic energy."
+  },
+  "canteen_water": {
+    "id": "canteen_water",
+    "name": "1L Canteen Water",
+    "useSec": 2.2,
+    "massKg": 0.80,
+    "kcal": 0,
+    "h2oMl": 750,
+    "category": "sustenance",
+    "description": "Restores +750 mL hydration to sustain stamina recovery."
+  }
+}

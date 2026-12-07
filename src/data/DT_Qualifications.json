@@ -1,0 +1,56 @@
+{
+  "qual_basic_infantry": {
+    "id": "qual_basic_infantry",
+    "name": "Basic Infantry Qualification",
+    "category": "core",
+    "description": "Standard-issue baseline granted to every recruit. Zero stat buffs — unlocks foundational infantry role.",
+    "requirementText": "Default recruit qualification",
+    "unlocksRoleIds": ["role_rifleman"],
+    "unlocksRangeMeters": 300
+  },
+  "qual_tccc": {
+    "id": "qual_tccc",
+    "name": "TCCC Combat Lifesaver",
+    "category": "medical",
+    "description": "Horizontal certification in arterial hemorrhage arrest, hemostatic packing, and ATLS shock stabilization.",
+    "requirementText": "Treat 1 simulated arterial bleed and stabilize blood volume in Proving Ground",
+    "unlocksRoleIds": ["role_medic"],
+    "unlocksRangeMeters": 300
+  },
+  "qual_marksman": {
+    "id": "qual_marksman",
+    "name": "Designated Marksman Qualification",
+    "category": "marksmanship",
+    "description": "Horizontal qualification for FFP MIL-dot rangefinding and 300m-500m windage/elevation holds.",
+    "requirementText": "Land 3 hits on targets at >= 300m in Proving Ground",
+    "unlocksRoleIds": ["role_marksman"],
+    "unlocksRangeMeters": 600
+  },
+  "qual_long_range": {
+    "id": "qual_long_range",
+    "name": "Long-Range Ballistics Certification",
+    "category": "recon",
+    "description": "Horizontal qualification for 600m-800m engagements accounting for Coriolis, spin drift, and density altitude.",
+    "requirementText": "Land 2 hits on targets at >= 500m in Proving Ground",
+    "unlocksRoleIds": ["role_sniper"],
+    "unlocksRangeMeters": 800
+  },
+  "qual_heavy_weapons": {
+    "id": "qual_heavy_weapons",
+    "name": "Heavy Weapons & Suppression",
+    "category": "heavy",
+    "description": "Horizontal qualification for belt-fed barrel heat management and recoilless launcher trajectories.",
+    "requirementText": "Fire 30 rounds and inspect thermal barrel dispersion in Proving Ground",
+    "unlocksRoleIds": ["role_auto_rifleman", "role_anti_armor"],
+    "unlocksRangeMeters": 500
+  },
+  "qual_cqb": {
+    "id": "qual_cqb",
+    "name": "Close-Quarters Breaching",
+    "category": "core",
+    "description": "Horizontal qualification for short-range anatomical shot placement and rapid transitions.",
+    "requirementText": "Land 3 hits within 50m on anatomical targets",
+    "unlocksRoleIds": ["role_breacher"],
+    "unlocksRangeMeters": 300
+  }
+}
