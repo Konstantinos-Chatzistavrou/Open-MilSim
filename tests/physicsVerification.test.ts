@@ -14,9 +14,9 @@ import type { RangeTargetState } from '../src/core';
 import { DT_Ammunition, DT_Weapons } from '../src/data';
 
 describe('Layer 2: External-Reference Physics Verification & Bug Regressions', () => {
-  it('passes all 24+ external-reference physics & realism benchmarks across all 6 domains', () => {
+  it('passes all 30+ primary-source physics & realism benchmarks across all 6 domains', () => {
     const results = runPhysicsVerificationSuite();
-    expect(results.length).toBeGreaterThanOrEqual(24);
+    expect(results.length).toBeGreaterThanOrEqual(30);
     for (const r of results) {
       expect(
         r.pass,

@@ -254,7 +254,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
             <div className="grid flex-1 grid-cols-1 gap-3 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
               {allWeapons.map((w) => {
                 const ammo = DT_Ammunition[w.ammoId];
-                const mv = UBallisticsWorldSubsystem.computeBarrelMuzzleVelocity(w, ammo);
+                const mv = UBallisticsWorldSubsystem.computeBarrelMuzzleVelocity(w, ammo, snapshot.atmosphere.tempC);
                 const sg = UBallisticsWorldSubsystem.computeMillerSg(
                   ammo,
                   w.twistIn,

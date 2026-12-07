@@ -183,16 +183,42 @@ export class UBallisticsWorldSubsystem {
   }
 
   /**
-   * Physical internal-ballistics barrel-length muzzle velocity model.
-   * Scales ammo.muzzleVelRefMs (measured at ammo.refBarrelMm) to weapon.barrelMm
-   * via power law v = v_ref * (L / L_ref)^k, clamped smoothly for extreme barrels.
+   * Physical internal-ballistics barrel-length + propellant temperature muzzle velocity model.
+   *   1. Barrel scaling: v_barrel = v_ref * (L / L_ref)^k
+   *   2. Propellant temperature sensitivity (ACE3 / Bryan Litz): dV = (T - 15°C) * sensitivity_ms_per_C
    */
-  public static computeBarrelMuzzleVelocity(weapon: WeaponSpec, ammo: AmmoSpec): number {
-    if (ammo.barrelExponent <= 0 || weapon.barrelMm <= 0 || ammo.refBarrelMm <= 0) {
-      return ammo.muzzleVelRefMs;
+  public static computeBarrelMuzzleVelocity(weapon: WeaponSpec, ammo: AmmoSpec, tempC = 15): number {
+    let vBase = ammo.muzzleVelRefMs;
+    if (ammo.barrelExponent > 0 && weapon.barrelMm > 0 && ammo.refBarrelMm > 0) {
+      const clampedRatio = Math.max(0.45, Math.min(1.85, weapon.barrelMm / ammo.refBarrelMm));
+      vBase = ammo.muzzleVelRefMs * Math.pow(clampedRatio, ammo.barrelExponent);
     }
-    const clampedRatio = Math.max(0.45, Math.min(1.85, weapon.barrelMm / ammo.refBarrelMm));
-    return ammo.muzzleVelRefMs * Math.pow(clampedRatio, ammo.barrelExponent);
+    const tempDeltaC = Math.max(-60, Math.min(50, tempC - 15));
+    const tempShiftMs = tempDeltaC * (ammo.powderTempSensitivityMsPerC ?? 0);
+    const maxShift = vBase * 0.12;
+    return vBase + Math.max(-maxShift, Math.min(maxShift, tempShiftMs));
+  }
+
+  /**
+   * Bryan Litz Aerodynamic Jump (radians): vertical gyroscopic precession on muzzle exit
+   * into crosswind. Right-hand twist: Left-to-Right wind (+crosswindRightMs) jumps DOWN (-),
+   * Right-to-Left wind (-crosswindRightMs) jumps UP (+). Inversely proportional to Sg.
+   */
+  public static computeAerodynamicJumpRad(
+    crosswindRightMs: number,
+    sg: number,
+    twistInPerTurn: number,
+  ): number {
+    if (twistInPerTurn <= 0 || Math.abs(crosswindRightMs) < 1e-4) return 0;
+    return -(crosswindRightMs / 10) * (0.00022 / Math.max(1.0, sg));
+  }
+
+  /**
+   * Exact Mach Cone half-angle (radians) for supersonic N-wave ballistic crack geometry.
+   */
+  public static computeMachConeAngleRad(mach: number): number {
+    if (mach <= 1.0) return Math.PI / 2;
+    return Math.asin(1 / mach);
   }
 
   /**
@@ -411,7 +437,7 @@ export class UBallisticsWorldSubsystem {
     zeroDistM: number,
     atmo: UAtmosphericSubsystem,
   ): number {
-    const vMuzzle = UBallisticsWorldSubsystem.computeBarrelMuzzleVelocity(weapon, ammo);
+    const vMuzzle = UBallisticsWorldSubsystem.computeBarrelMuzzleVelocity(weapon, ammo, atmo.tempC);
     const sg = UBallisticsWorldSubsystem.computeMillerSg(ammo, weapon.twistIn, atmo.tempC, atmo.basePressureHpa, vMuzzle);
     let pitch = 0.002;
     const stillAtmo = {
@@ -458,7 +484,7 @@ export class UBallisticsWorldSubsystem {
     atmo: UAtmosphericSubsystem,
     rangesM: number[] = [100, 200, 300, 400, 500, 600, 800],
   ): DopeTable {
-    const effectiveMuzzleVelMs = UBallisticsWorldSubsystem.computeBarrelMuzzleVelocity(weapon, ammo);
+    const effectiveMuzzleVelMs = UBallisticsWorldSubsystem.computeBarrelMuzzleVelocity(weapon, ammo, atmo.tempC);
     const sg = UBallisticsWorldSubsystem.computeMillerSg(
       ammo,
       weapon.twistIn,
@@ -469,13 +495,18 @@ export class UBallisticsWorldSubsystem {
     const zeroPitch = UBallisticsWorldSubsystem.solveZeroPitchRad(weapon, ammo, zeroDistM, atmo);
     const recoil = UBallisticsWorldSubsystem.computeSAAMIRecoil(weapon, ammo, weapon.suppressed, false);
 
+    // Apply Bryan Litz aerodynamic jump from crosswind at muzzle height (shooting North -Z, right is +X)
+    const muzzleWind = atmo.getWindAtY(1.5, false);
+    const aeroJumpRad = UBallisticsWorldSubsystem.computeAerodynamicJumpRad(muzzleWind.x, sg, weapon.twistIn);
+    const launchPitch = zeroPitch + aeroJumpRad;
+
     const p = {
       x: 0,
       y: -weapon.hobM,
       z: 0,
       vx: 0,
-      vy: effectiveMuzzleVelMs * Math.sin(zeroPitch),
-      vz: -effectiveMuzzleVelMs * Math.cos(zeroPitch),
+      vy: effectiveMuzzleVelMs * Math.sin(launchPitch),
+      vz: -effectiveMuzzleVelMs * Math.cos(launchPitch),
       age: 0,
       ammo,
       sg,
@@ -540,7 +571,7 @@ export class UBallisticsWorldSubsystem {
     events: SimEvent[],
     rng: () => number = Math.random,
   ): void {
-    const vMuzzle = UBallisticsWorldSubsystem.computeBarrelMuzzleVelocity(weapon, ammo);
+    const vMuzzle = UBallisticsWorldSubsystem.computeBarrelMuzzleVelocity(weapon, ammo, this.atmo.tempC);
     const sg = UBallisticsWorldSubsystem.computeMillerSg(
       ammo,
       weapon.twistIn,
@@ -550,11 +581,20 @@ export class UBallisticsWorldSubsystem {
     );
     const pellets = ammo.pellets ?? 1;
     const totalMoa = (ammo.spreadMOA ?? weapon.moa) + thermalMoa;
+    const muzzleWind = this.atmo.getWindAtY(origin.y, true);
 
     for (let k = 0; k < pellets; k++) {
       const spreadDir = UBallisticsWorldSubsystem.applyNormalizedGaussianDispersion(dir, totalMoa, rng);
       const hLen = Math.hypot(spreadDir.x, spreadDir.z) || 1;
       const rightVec: Vec3 = { x: -spreadDir.z / hLen, y: 0, z: spreadDir.x / hLen };
+
+      // Bryan Litz aerodynamic jump from crosswind component along rightVec
+      const crosswindRight = muzzleWind.x * rightVec.x + muzzleWind.z * rightVec.z;
+      const jumpRad = UBallisticsWorldSubsystem.computeAerodynamicJumpRad(crosswindRight, sg, weapon.twistIn);
+      const jx = spreadDir.x;
+      const jy = spreadDir.y + jumpRad;
+      const jz = spreadDir.z;
+      const jLen = Math.hypot(jx, jy, jz) || 1;
 
       this.projectiles.push({
         id: this.nextProjectileId++,
@@ -564,9 +604,9 @@ export class UBallisticsWorldSubsystem {
         prevX: origin.x,
         prevY: origin.y,
         prevZ: origin.z,
-        vx: spreadDir.x * vMuzzle,
-        vy: spreadDir.y * vMuzzle,
-        vz: spreadDir.z * vMuzzle,
+        vx: (jx / jLen) * vMuzzle,
+        vy: (jy / jLen) * vMuzzle,
+        vz: (jz / jLen) * vMuzzle,
         ammo,
         weaponId: weapon.id,
         muzzleVelMs: vMuzzle,
@@ -727,12 +767,19 @@ export class UBallisticsWorldSubsystem {
         }
 
         if (bestHit) {
+          // Compute impact obliquity cos(theta) against target front plate normal
+          const plateNormalX = Math.sin(bestHit.target.facingYawRad);
+          const plateNormalZ = Math.cos(bestHit.target.facingYawRad);
+          const invSpd = 1 / Math.max(1e-6, speed);
+          const cosObliquity = Math.abs((p.vx * invSpd) * plateNormalX + (p.vz * invSpd) * plateNormalZ);
+
           const res = UTerminalBallistics.resolveAnatomicalTargetHit(
             bestHit.target,
             bestHit.zone,
             p.ammo,
             speed,
             p.muzzleVelMs,
+            cosObliquity,
           );
           const distFromPlayer = Math.hypot(
             bestHit.hitPos.x - playerPos.x,

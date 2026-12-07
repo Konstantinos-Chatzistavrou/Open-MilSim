@@ -5,6 +5,7 @@
     "level": 0,
     "massKg": 0.8,
     "maxIntegrity": 0,
+    "rhaResistanceMm": 0.0,
     "stops": [],
     "ceramicBrittle": false,
     "description": "Zero ballistic plates. Lowest Pandolf metabolic load for rapid movement."
@@ -15,9 +16,10 @@
     "level": 1,
     "massKg": 1.8,
     "maxIntegrity": 60,
+    "rhaResistanceMm": 3.2,
     "stops": ["HG1"],
     "ceramicBrittle": false,
-    "description": "Aramid soft armor rated for 9x19mm and .45 Auto."
+    "description": "NIJ 0101.07 HG1 (replaces Level II): aramid soft vest stopping 9x19mm (398 m/s) and .357 Mag."
   },
   "nij_hg2": {
     "id": "nij_hg2",
@@ -25,9 +27,10 @@
     "level": 2,
     "massKg": 2.6,
     "maxIntegrity": 75,
+    "rhaResistanceMm": 6.0,
     "stops": ["HG1", "HG2"],
     "ceramicBrittle": false,
-    "description": "Reinforced soft armor stopping handgun and PDW threats."
+    "description": "NIJ 0101.07 HG2 (replaces Level IIIA): reinforced soft vest stopping high-velocity 9mm, .44 Mag, and PDW threats."
   },
   "nij_rf1": {
     "id": "nij_rf1",
@@ -35,9 +38,10 @@
     "level": 3,
     "massKg": 5.4,
     "maxIntegrity": 95,
+    "rhaResistanceMm": 10.5,
     "stops": ["HG1", "HG2", "RF1"],
     "ceramicBrittle": false,
-    "description": "Standard-issue lightweight rifle plate stopping 5.56 and 7.62x39."
+    "description": "NIJ 0101.07 RF1 (replaces Level III): lightweight UHMWPE stopping 7.62x51mm M80 Ball, 7.62x39mm PS, and M193. Vulnerable to steel-core M855/EPR at close range."
   },
   "nij_rf2": {
     "id": "nij_rf2",
@@ -45,9 +49,10 @@
     "level": 4,
     "massKg": 7.2,
     "maxIntegrity": 90,
+    "rhaResistanceMm": 14.5,
     "stops": ["HG1", "HG2", "RF1", "RF2"],
     "ceramicBrittle": false,
-    "description": "Standard-issue heavy rifle plate rated for 7.62x51mm NATO ball."
+    "description": "NIJ 0101.07 RF2 (intermediate ceramic/PE): stops all RF1 threats PLUS steel-core 5.56x45mm M855/EPR and 5.45x39mm 7N6."
   },
   "nij_rf3": {
     "id": "nij_rf3",
@@ -55,8 +60,9 @@
     "level": 5,
     "massKg": 9.8,
     "maxIntegrity": 70,
+    "rhaResistanceMm": 21.5,
     "stops": ["HG1", "HG2", "RF1", "RF2", "RF3"],
     "ceramicBrittle": true,
-    "description": "High-mass alumina ceramic armor stopping magnum AP rounds at heavy stamina cost."
+    "description": "NIJ 0101.07 RF3 (replaces Level IV): alumina ceramic stopping .30-06 M2 AP, 6.8x51mm HP, and .338 Magnum at high mass and ceramic fracture cost."
   }
 }

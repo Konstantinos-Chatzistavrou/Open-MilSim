@@ -82,7 +82,8 @@ struct OPENMILSIM_API FAmmunitionTableRow : public FTableRowBase
     UPROPERTY(EditAnywhere, BlueprintReadWrite) float BcG1 = 0.304f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) float MuzzleVelRefMs = 910.0f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) float RefBarrelMm = 368.0f;
-    UPROPERTY(EditAnywhere, BlueprintReadWrite) float BarrelExponent = 0.18f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) float BarrelExponent = 0.185f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) float PowderTempSensitivityMsPerC = 0.65f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) float PowderChargeGrains = 26.0f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) float GasVelMultiplier = 1.75f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) FString PenNIJ = TEXT("RF1");
@@ -133,6 +134,7 @@ struct OPENMILSIM_API FArmorNIJTableRow : public FTableRowBase
     UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 Level = 0;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) float MassKg = 0.0f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) float MaxIntegrity = 0.0f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) float RhaResistanceMm = 0.0f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) TArray<FString> Stops;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) bool bCeramicBrittle = false;
 };

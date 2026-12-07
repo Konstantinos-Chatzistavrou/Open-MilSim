@@ -1,16 +1,15 @@
 // ============================================================================
 // LAYER 2: EXHAUSTIVE MULTI-DOMAIN REALISM VERIFICATION SUITE (Arma-4 Standard)
-// Validates all 6 domains against external published references & mechanical
-// invariants:
-//   1. Atmosphere & Acoustics (ICAO Doc 7488, speed-of-sound delay)
-//   2. External Ballistics (JBM / TM 43-0001-27, Berger Miller Sg, Litz drift,
-//      Coriolis, Eotvos, HOB offset, barrel MV scaling, rocket boost, 0% tunnel)
-//   3. Recoil Biomechanics & Handling Feel (SAAMI bare muzzle, spring-damper
-//      settling, inline vs drop stock, stance damping, decoupled sight lag,
-//      arm trauma/fatigue grip loss, mass-scaled weapon inertia)
-//   4. Terminal Ballistics & NIJ 0101.07 Armor Matrix (HG1..RF3+ & 5 zones)
-//   5. Physiology (Pandolf 1977, ATLS 10th Ed Classes I-IV, TCCC loop)
-//   6. UE 5.8 Engine Contract (RH->LH det=-1, all 32 weapons & 17 calibers)
+// Validates all 6 domains directly against primary published standards & data:
+//   - ICAO Doc 7488 & Cramer (1993) humid-air acoustics
+//   - US Army TM 43-0001-27 / BRL G7, Lapua GB488 .338 (800m & 1000m),
+//     Lake City / Bryan Litz 5.56 M855A1 EPR, 00 Buckshot spherical drag
+//   - Don Miller (2005) Sg, Bryan Litz Spin Drift & Aerodynamic Jump,
+//     ACE3/Litz propellant temp sensitivity, 3D Coriolis & Eotvos
+//   - SAAMI Free Recoil & 2nd-order biomechanical shoulder spring-damper
+//   - Official NIJ 0101.07 / 0123.00 (ojp.gov) + De Marre velocity & obliquity
+//   - USARIEM Pandolf (1977) + Santee et al. (2001) downhill correction + ATLS
+//   - UE 5.8 RH->LH Coordinate Contract (det = -1) & 32-weapon audit
 // ============================================================================
 
 import { DT_Ammunition, DT_Armor_NIJ010107, DT_Weapons } from '../data';
@@ -85,10 +84,12 @@ export function runPhysicsVerificationSuite(): PhysicsBenchmarkResult[] {
   };
 
   // =========================================================================
-  // 1. ATMOSPHERE & ACOUSTICS
+  // 1. ATMOSPHERE & ACOUSTICS (ICAO Doc 7488 + Cramer 1993)
   // =========================================================================
-  record('atmosphere', 'Speed of Sound @ 0°C', 'ICAO Doc 7488', UAtmosphericSubsystem.speedOfSound(0), 331.3, 'm/s', 0.15);
-  record('atmosphere', 'Speed of Sound @ 15°C (ISA)', 'ICAO Doc 7488', UAtmosphericSubsystem.speedOfSound(15), 340.29, 'm/s', 0.15);
+  record('atmosphere', 'Speed of Sound @ 0°C Dry', 'ICAO Doc 7488', UAtmosphericSubsystem.speedOfSound(0, 0), 331.29, 'm/s', 0.05);
+  record('atmosphere', 'Speed of Sound @ 15°C Dry (ISA)', 'ICAO Doc 7488', UAtmosphericSubsystem.speedOfSound(15, 0), 340.294, 'm/s', 0.05);
+  const cHumidShift = UAtmosphericSubsystem.speedOfSound(20, 100, 1013.25) - UAtmosphericSubsystem.speedOfSound(20, 0, 1013.25);
+  recordPass('atmosphere', 'Humid-Air Acoustic Shift (20°C 100% RH)', 'Cramer (1993) JASA', cHumidShift, 1.25, 'm/s', cHumidShift > 0.8 && cHumidShift < 2.0);
   record(
     'atmosphere',
     'Dry Air Density @ ISA',
@@ -111,7 +112,7 @@ export function runPhysicsVerificationSuite(): PhysicsBenchmarkResult[] {
   );
 
   // =========================================================================
-  // 2. EXTERNAL BALLISTICS
+  // 2. EXTERNAL BALLISTICS (Published Military & Manufacturer Tables)
   // =========================================================================
   const isaAtmo = new UAtmosphericSubsystem({
     tempC: 15,
@@ -123,66 +124,104 @@ export function runPhysicsVerificationSuite(): PhysicsBenchmarkResult[] {
     windAzDeg: 0,
   });
 
+  // 7.62x51mm M80 Ball (147gr, G7 0.200, 838 m/s @ 20" barrel)
   const m110 = DT_Weapons.wpn_dmr_m110s;
   const m80 = DT_Ammunition['762x51_ball'];
   const dopeM80 = UBallisticsWorldSubsystem.generateDopeTable(m110, m80, 100, isaAtmo, [100, 300, 500, 800]);
-  record('ballistics', '7.62x51 M80 G7 Vel @ 300m', 'US Army TM 43-0001-27 / JBM', dopeM80.rows[1].velMs, 624.0, 'm/s', 2.5);
+  record('ballistics', '7.62x51 M80 G7 Vel @ 300m (20" 838 m/s)', 'US Army TM 43-0001-27 / JBM', dopeM80.rows[1].velMs, 624.0, 'm/s', 2.5);
   record('ballistics', '7.62x51 M80 G7 Drop @ 500m (100m zero)', 'JBM Ballistics (G7 0.200)', dopeM80.rows[2].dropCm, -191.0, 'cm', 5.0);
 
+  // .338 250gr Scenar GB488 (G7 0.322, 905 m/s @ 686mm) vs official lapua.com (Product 4318017):
+  // Official Lapua table: 300m -> 762 m/s, 800m -> 551 m/s, 1000m -> 477 m/s
+  const l115 = DT_Weapons.wpn_bolt_l115m; // exact 686mm ref barrel
+  const mag338 = DT_Ammunition['858x70_magnum'];
+  const dope338 = UBallisticsWorldSubsystem.generateDopeTable(l115, mag338, 100, isaAtmo, [300, 500, 800, 1000]);
+  record('ballistics', '.338 250gr Scenar Vel @ 800m', 'Lapua Official Table (4318017)', dope338.rows[2].velMs, 551.0, 'm/s', 2.0);
+  record('ballistics', '.338 250gr Scenar Vel @ 1000m', 'Lapua Official Table (4318017)', dope338.rows[3].velMs, 477.0, 'm/s', 2.5);
+
+  // 5.56x45mm M855A1 EPR (Lake City / Bryan Litz: G7 0.149, 14.5" 896 m/s -> 20" ~952 m/s)
   const c4a = DT_Weapons.wpn_ar_c4a;
   const epr556 = DT_Ammunition['556x45_epr'];
-  const dope556 = UBallisticsWorldSubsystem.generateDopeTable(c4a, epr556, 100, isaAtmo, [100, 300, 500]);
-  record('ballistics', '5.56x45 EPR G7 Vel @ 300m', 'JBM Ballistics (G7 0.151)', dope556.rows[1].velMs, 616.0, 'm/s', 3.5);
+  const mvCarbine = UBallisticsWorldSubsystem.computeBarrelMuzzleVelocity(c4a, epr556, 15);
+  const mvBullpup = UBallisticsWorldSubsystem.computeBarrelMuzzleVelocity(DT_Weapons.wpn_ar_st77, epr556, 15);
+  record('ballistics', '5.56 EPR 20" Barrel MV (from 14.5" ref)', 'Lake City / Bryan Litz', mvBullpup, 952.0, 'm/s', 2.0);
+  record('ballistics', '5.56 EPR Barrel Gain (20" vs 14.5")', 'NSWC Crane Chrono Data', mvBullpup - mvCarbine, 56.0, 'm/s', 12.0);
 
-  const sv338 = DT_Weapons.wpn_bolt_sv338;
-  const mag338 = DT_Ammunition['858x70_magnum'];
-  const dope338 = UBallisticsWorldSubsystem.generateDopeTable(sv338, mag338, 100, isaAtmo, [300, 500, 800]);
+  // 12-Gauge 00 Buckshot spherical drag (G1 BC 0.040, 404 m/s -> 50 yards ~285-330 m/s)
+  const dopeBuck = UBallisticsWorldSubsystem.generateDopeTable(
+    DT_Weapons.wpn_shot_m1014g,
+    DT_Ammunition['12g_00buck'],
+    25,
+    isaAtmo,
+    [25, 45.72, 91.44],
+  );
   recordPass(
     'ballistics',
-    '.338 Magnum Supersonic Retention @ 800m',
-    'JBM Ballistics (G7 0.336)',
-    dope338.rows[2].mach,
-    1.5,
-    'Mach',
-    dope338.rows[2].mach > 1.35,
+    '12ga 00 Buck Spherical Vel @ 50 yd',
+    'Shotgun Ballistics (G1 0.040)',
+    dopeBuck.rows[1].velMs,
+    305.0,
+    'm/s',
+    dopeBuck.rows[1].velMs >= 265 && dopeBuck.rows[1].velMs <= 335,
   );
 
-  // Subsonic cold-air margin check (-8°C Boreal winter c_air = 326.45 m/s)
-  const borealCAir = UAtmosphericSubsystem.speedOfSound(-8);
-  const v939Mach = UBallisticsWorldSubsystem.computeBarrelMuzzleVelocity(DT_Weapons.wpn_dmr_v939, DT_Ammunition['9x39_sub_ap']) / borealCAir;
-  recordPass('ballistics', '9x39 Subsonic Cold-Air Margin (-8°C)', 'Acoustic Mach Margin', v939Mach, 0.904, 'Mach', v939Mach < 0.95);
+  // Propellant temperature sensitivity (-8°C Boreal vs +35°C Summer)
+  const mvCold = UBallisticsWorldSubsystem.computeBarrelMuzzleVelocity(c4a, epr556, -8);
+  const mvHot = UBallisticsWorldSubsystem.computeBarrelMuzzleVelocity(c4a, epr556, 35);
+  record('ballistics', 'Propellant Temp MV Shift (-8°C to +35°C)', 'ACE3 / Litz Ball Powder', mvHot - mvCold, 27.95, 'm/s', 2.0);
+
+  // Subsonic cold-air margin check (-8°C Boreal winter)
+  const borealCAir = UAtmosphericSubsystem.speedOfSound(-8, 82, 965);
+  const v939Mach =
+    UBallisticsWorldSubsystem.computeBarrelMuzzleVelocity(DT_Weapons.wpn_dmr_v939, DT_Ammunition['9x39_sub_ap'], -8) /
+    borealCAir;
+  recordPass('ballistics', '9x39 Subsonic Cold-Air Margin (-8°C)', 'Acoustic Mach Margin', v939Mach, 0.888, 'Mach', v939Mach < 0.94);
 
   // Don Miller Sg vs Berger Published Calculator (175gr SMK, 1:11.25", 2600 fps)
   const smk175Ref: AmmoSpec = { ...m80, massGrains: 175, diameterIn: 0.308, lengthIn: 1.24, muzzleVelRefMs: 792.48 };
   const sgSmk175 = UBallisticsWorldSubsystem.computeMillerSg(smk175Ref, 11.25, 15, 1013.25, 792.48);
-  record('ballistics', 'Miller Sg (175gr SMK, 1:11.25")', 'Berger Stability Calc (Miller 2005)', sgSmk175, 1.9, 'Sg', 1.5);
+  record('ballistics', 'Miller Sg (175gr SMK, 1:11.25")', 'Don Miller (2005) Twist Rule', sgSmk175, 1.9, 'Sg', 1.5);
 
-  // Bryan Litz Spin Drift @ 1.6s TOF (Sg=2.0)
+  // Bryan Litz Spin Drift & Aerodynamic Jump
   const spinDriftCm = UBallisticsWorldSubsystem.computeLitzSpinDriftM(2.0, 1.6) * 100;
   record('ballistics', 'Litz Spin Drift @ 1.6s TOF (Sg 2.0)', 'Applied Ballistics (Litz)', spinDriftCm, 24.0, 'cm', 2.0);
 
-  // Coriolis (Northern Hemisphere shooting North -> right drift +X) & Eotvos (East lifts vs West drops)
+  const jumpLtoR = UBallisticsWorldSubsystem.computeAerodynamicJumpRad(10, 1.8, 10);
+  const jumpRtoL = UBallisticsWorldSubsystem.computeAerodynamicJumpRad(-10, 1.8, 10);
+  recordPass(
+    'ballistics',
+    'Bryan Litz Aerodynamic Jump (L->R Down, R->L Up)',
+    'Applied Ballistics Gyro Precession',
+    jumpLtoR * 1000,
+    -0.122,
+    'MIL',
+    jumpLtoR < -0.00005 && jumpRtoL > 0.00005 && Math.abs(jumpLtoR + jumpRtoL) < 1e-9,
+  );
+
+  // Coriolis & Eotvos
   const { coriolisRightCm, eotvosDiffCm } = runCoriolisEotvosCheck(isaAtmo);
   recordPass('ballistics', 'Coriolis Rightward Drift @ 800m (45°N)', '3D Earth Rotation Physics', coriolisRightCm, 6.0, 'cm', coriolisRightCm > 3.0);
   recordPass('ballistics', 'Eötvös Lift (East minus West @ 800m)', '3D Earth Rotation Physics', eotvosDiffCm, 14.0, 'cm', eotvosDiffCm > 6.0);
 
-  // Barrel-length MV scaling
-  const mvCarbine = UBallisticsWorldSubsystem.computeBarrelMuzzleVelocity(c4a, epr556);
-  const mvBullpup = UBallisticsWorldSubsystem.computeBarrelMuzzleVelocity(DT_Weapons.wpn_ar_st77, epr556);
-  record('ballistics', '5.56 Barrel Scaling (20" vs 14.5")', 'NSWC Crane M855A1 Chrono Data', mvBullpup - mvCarbine, 54.0, 'm/s', 12.0);
-
-  // Height-over-bore mechanical offset at 15m vs 100m zero crossing
+  // Height-over-bore mechanical offset & zero crossing (exact geometry: -6.6cm + 15m*(13.4cm/100m) - 0.14cm drop = -4.75cm)
   const hobCheck = runHobZeroCrossingCheck(c4a, epr556, isaAtmo);
-  record('ballistics', 'HOB Mechanical Offset @ 15m (100m Zero)', 'Sight-to-Bore Geometry', hobCheck.offset15mCm, -5.6, 'cm', 15.0);
+  record('ballistics', 'HOB Mechanical Offset @ 15m (100m Zero)', 'Exact Sight-to-Bore Geometry', hobCheck.offset15mCm, -4.75, 'cm', 2.5);
   recordPass('ballistics', 'Zero Crossing Accuracy @ 100m', 'RK4 Zero Solver', Math.abs(hobCheck.err100mCm), 0.0, 'cm', Math.abs(hobCheck.err100mCm) < 1.2);
 
-  // Zero Bullet Tunneling across 15m, 30m, 60m, 100m, 300m
+  // Zero Bullet Tunneling & Normalized Dispersion
   const tunnelHitRatePct = runTunnelingRegressionCheck();
   record('ballistics', 'Swept Hit Detection (15m–300m)', 'Zero-Tunneling Invariant', tunnelHitRatePct, 100.0, '%', 0.01);
 
-  // Normalized 2D Gaussian Dispersion Isotropy
   const dispCheck = runDispersionIsotropyCheck();
-  recordPass('ballistics', '2D Gaussian Dispersion Norm & Isotropy', 'Orthonormal Basis Invariant', dispCheck.maxNormErr, 0.0, 'err', dispCheck.maxNormErr < 1e-6 && Math.abs(dispCheck.xyCorr) < 0.18);
+  recordPass(
+    'ballistics',
+    '2D Gaussian Dispersion Norm & Isotropy',
+    'Orthonormal Basis Invariant',
+    dispCheck.maxNormErr,
+    0.0,
+    'err',
+    dispCheck.maxNormErr < 1e-6 && Math.abs(dispCheck.xyCorr) < 0.18,
+  );
 
   // =========================================================================
   // 3. RECOIL BIOMECHANICS & WEAPON HANDLING FEEL
@@ -230,16 +269,36 @@ export function runPhysicsVerificationSuite(): PhysicsBenchmarkResult[] {
   );
 
   // =========================================================================
-  // 4. TERMINAL BALLISTICS & NIJ 0101.07 ARMOR
+  // 4. TERMINAL BALLISTICS & OFFICIAL NIJ 0101.07 / 0123.00 + DE MARRE
   // =========================================================================
   const nijMatrixPass = runNIJArmorMatrixCheck();
-  recordPass('terminal_armor', 'NIJ 0101.07 Matrix (HG1/RF1/RF2/RF3)', 'NIJ 0101.07 Standard', nijMatrixPass ? 100 : 0, 100, '%', nijMatrixPass);
+  recordPass(
+    'terminal_armor',
+    'NIJ 0101.07 / 0123.00 + De Marre Velocity/Obliquity',
+    'ojp.gov NIJ 0123.00 & De Marre',
+    nijMatrixPass ? 100 : 0,
+    100,
+    '%',
+    nijMatrixPass,
+  );
 
   // =========================================================================
-  // 5. PHYSIOLOGY (PANDOLF & ATLS)
+  // 5. PHYSIOLOGY (USARIEM Pandolf 1977 + Santee 2001 + ACS ATLS 10th Ed)
   // =========================================================================
-  const pandolfW = UPhysiologySubsystem.computePandolfWatts(78, 20, 1.5, 5, 1.2);
-  record('physiology', 'Pandolf Load Carriage (78+20kg, +5%)', 'Pandolf et al. 1977', pandolfW, 835.48, 'W', 0.2);
+  const pandolfUphill = UPhysiologySubsystem.computePandolfWatts(78, 20, 1.5, 5, 1.2);
+  record('physiology', 'Pandolf Uphill (+5%, 78+20kg, 1.5m/s)', 'Pandolf et al. 1977 (USARIEM)', pandolfUphill, 835.48, 'W', 0.2);
+
+  const santeeDown6 = UPhysiologySubsystem.computePandolfWatts(78, 20, 1.5, -6, 1.0);
+  const santeeDown15 = UPhysiologySubsystem.computePandolfWatts(78, 20, 1.5, -15, 1.0);
+  recordPass(
+    'physiology',
+    'Santee (2001) Downhill Eccentric J-Curve (-6% vs -15%)',
+    'Santee et al. 2001 (USARIEM)',
+    santeeDown15 - santeeDown6,
+    16.7,
+    'W',
+    santeeDown6 > 340 && santeeDown15 > santeeDown6,
+  );
 
   const atlsOk =
     UPhysiologySubsystem.computeATLS(4600).shockClass === 1 &&
@@ -265,7 +324,7 @@ export function runPhysicsVerificationSuite(): PhysicsBenchmarkResult[] {
 
 function runCoriolisEotvosCheck(atmo: UAtmosphericSubsystem): { coriolisRightCm: number; eotvosDiffCm: number } {
   const ammo = DT_Ammunition['858x70_magnum'];
-  const v0 = 905;
+  const v0 = 900;
   const noWindAtmo = {
     cAirMs: atmo.cAirMs,
     getDensityAtY: (y: number) => atmo.getDensityAtY(y),
@@ -273,11 +332,9 @@ function runCoriolisEotvosCheck(atmo: UAtmosphericSubsystem): { coriolisRightCm:
     getCoriolisOmega: () => atmo.getCoriolisOmega(),
   };
 
-  // Shoot North (-Z) with rightVec = null to isolate pure Coriolis from spin drift
   const pN = { x: 0, y: 0, z: 0, vx: 0, vy: 22, vz: -v0, age: 0, ammo, sg: 2.0, rightVec: null };
   while (-pN.z < 800 && pN.age < 3.0) UBallisticsWorldSubsystem.rk4Step(pN, 0.002, noWindAtmo, false);
 
-  // Shoot East (+X) vs West (-X) to measure Eötvös vertical lift difference
   const pE = { x: 0, y: 0, z: 0, vx: v0, vy: 22, vz: 0, age: 0, ammo, sg: 2.0, rightVec: null };
   while (pE.x < 800 && pE.age < 3.0) UBallisticsWorldSubsystem.rk4Step(pE, 0.002, noWindAtmo, false);
 
@@ -288,7 +345,7 @@ function runCoriolisEotvosCheck(atmo: UAtmosphericSubsystem): { coriolisRightCm:
 }
 
 function runHobZeroCrossingCheck(weapon: WeaponSpec, ammo: AmmoSpec, atmo: UAtmosphericSubsystem) {
-  const v0 = UBallisticsWorldSubsystem.computeBarrelMuzzleVelocity(weapon, ammo);
+  const v0 = UBallisticsWorldSubsystem.computeBarrelMuzzleVelocity(weapon, ammo, atmo.tempC);
   const sg = UBallisticsWorldSubsystem.computeMillerSg(ammo, weapon.twistIn, atmo.tempC, atmo.basePressureHpa, v0);
   const zeroPitch = UBallisticsWorldSubsystem.solveZeroPitchRad(weapon, ammo, 100, atmo);
   const stillAtmo = {
@@ -371,32 +428,51 @@ function runRecoilBiomechanicsCheck() {
   };
 }
 
+/**
+ * Verifies official NIJ 0101.07 / 0123.00 threat staircase + De Marre velocity & obliquity:
+ *  - HG1 stops 9x19 Para; penetrated by 5.56 EPR
+ *  - RF1 stops 7.62x51 M80 Ball & 7.62x39 PS; PENETRATED by 5.56 EPR at close range (850 m/s);
+ *    STOPS 5.56 EPR at long range (490 m/s) AND STOPS 5.56 EPR at 45° obliquity!
+ *  - RF2 stops 5.56 EPR at close range; penetrated by 6.8x51 HP & .338 Magnum
+ *  - RF3 stops .338 Magnum on hit #1 (brittle -28); penetrated by 12.7x99mm M33
+ */
 function runNIJArmorMatrixCheck(): boolean {
   const hg1 = DT_Armor_NIJ010107.nij_hg1;
   const rf1 = DT_Armor_NIJ010107.nij_rf1;
   const rf2 = DT_Armor_NIJ010107.nij_rf2;
   const rf3 = DT_Armor_NIJ010107.nij_rf3;
 
-  const r1 = UTerminalBallistics.resolveArmorInteraction(hg1, hg1.maxIntegrity, DT_Ammunition['9x19_para'], 360, 365);
-  const r2 = UTerminalBallistics.resolveArmorInteraction(hg1, hg1.maxIntegrity, DT_Ammunition['556x45_epr'], 880, 910);
-  const r3 = UTerminalBallistics.resolveArmorInteraction(rf1, rf1.maxIntegrity, DT_Ammunition['556x45_epr'], 880, 910);
-  const r4 = UTerminalBallistics.resolveArmorInteraction(rf1, rf1.maxIntegrity, DT_Ammunition['762x51_ball'], 820, 838);
-  const r5 = UTerminalBallistics.resolveArmorInteraction(rf2, rf2.maxIntegrity, DT_Ammunition['762x51_ball'], 820, 838);
-  const r6 = UTerminalBallistics.resolveArmorInteraction(rf2, rf2.maxIntegrity, DT_Ammunition['68x51_hp'], 890, 915);
-  const r7 = UTerminalBallistics.resolveArmorInteraction(rf3, rf3.maxIntegrity, DT_Ammunition['858x70_magnum'], 880, 905);
-  const r8 = UTerminalBallistics.resolveArmorInteraction(rf3, rf3.maxIntegrity, DT_Ammunition['127x99_ball'], 840, 853);
+  const hg1Vs9mm = UTerminalBallistics.resolveArmorInteraction(hg1, hg1.maxIntegrity, DT_Ammunition['9x19_para'], 360, 365);
+  const hg1Vs556 = UTerminalBallistics.resolveArmorInteraction(hg1, hg1.maxIntegrity, DT_Ammunition['556x45_epr'], 850, 896);
+  const rf1VsM80 = UTerminalBallistics.resolveArmorInteraction(rf1, rf1.maxIntegrity, DT_Ammunition['762x51_ball'], 830, 838);
+  const rf1VsEprClose = UTerminalBallistics.resolveArmorInteraction(rf1, rf1.maxIntegrity, DT_Ammunition['556x45_epr'], 860, 896, 1.0);
+  const rf1VsEprFar = UTerminalBallistics.resolveArmorInteraction(rf1, rf1.maxIntegrity, DT_Ammunition['556x45_epr'], 490, 896, 1.0);
+  const rf1VsEprOblique45 = UTerminalBallistics.resolveArmorInteraction(
+    rf1,
+    rf1.maxIntegrity,
+    DT_Ammunition['556x45_epr'],
+    860,
+    896,
+    Math.SQRT1_2,
+  );
+  const rf2VsEprClose = UTerminalBallistics.resolveArmorInteraction(rf2, rf2.maxIntegrity, DT_Ammunition['556x45_epr'], 860, 896);
+  const rf2Vs68 = UTerminalBallistics.resolveArmorInteraction(rf2, rf2.maxIntegrity, DT_Ammunition['68x51_hp'], 890, 914);
+  const rf3Vs338 = UTerminalBallistics.resolveArmorInteraction(rf3, rf3.maxIntegrity, DT_Ammunition['858x70_magnum'], 880, 900);
+  const rf3Vs50 = UTerminalBallistics.resolveArmorInteraction(rf3, rf3.maxIntegrity, DT_Ammunition['127x99_ball'], 840, 853);
 
   return (
-    !r1.penetrated &&
-    r1.damageMultiplier === 0.16 &&
-    r2.penetrated &&
-    !r3.penetrated &&
-    r4.penetrated &&
-    !r5.penetrated &&
-    r6.penetrated &&
-    !r7.penetrated &&
-    r7.newIntegrity === rf3.maxIntegrity - 28 &&
-    r8.penetrated
+    !hg1Vs9mm.penetrated &&
+    hg1Vs9mm.damageMultiplier === 0.16 &&
+    hg1Vs556.penetrated &&
+    !rf1VsM80.penetrated &&
+    rf1VsEprClose.penetrated &&
+    !rf1VsEprFar.penetrated &&
+    !rf1VsEprOblique45.penetrated &&
+    !rf2VsEprClose.penetrated &&
+    rf2Vs68.penetrated &&
+    !rf3Vs338.penetrated &&
+    rf3Vs338.newIntegrity === rf3.maxIntegrity - 28 &&
+    rf3Vs50.penetrated
   );
 }
 
@@ -513,7 +589,7 @@ export function runAllWeaponsSanityAudit(): { totalChecked: number; failures: st
       failures.push(`${wpn.id}: missing ammo ${wpn.ammoId}`);
       continue;
     }
-    const mv = UBallisticsWorldSubsystem.computeBarrelMuzzleVelocity(wpn, ammo);
+    const mv = UBallisticsWorldSubsystem.computeBarrelMuzzleVelocity(wpn, ammo, 15);
     if (!Number.isFinite(mv) || mv <= 40) failures.push(`${wpn.id}: invalid MV ${mv}`);
 
     const recoil = UBallisticsWorldSubsystem.computeSAAMIRecoil(wpn, ammo, wpn.suppressed, false);

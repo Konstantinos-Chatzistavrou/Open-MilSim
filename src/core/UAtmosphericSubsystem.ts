@@ -51,7 +51,7 @@ export class UAtmosphericSubsystem {
   public recomputeBase(): void {
     this.latRad = (this.latDeg * Math.PI) / 180;
     this.windAzRad = (this.windAzDeg * Math.PI) / 180;
-    this.cAirMs = UAtmosphericSubsystem.speedOfSound(this.tempC);
+    this.cAirMs = UAtmosphericSubsystem.speedOfSound(this.tempC, this.rhPct, this.basePressureHpa);
     this.rhoBaseKgM3 = UAtmosphericSubsystem.humidAirDensity(this.tempC, this.rhPct, this.basePressureHpa);
   }
 
@@ -75,8 +75,20 @@ export class UAtmosphericSubsystem {
     return 6.1078 * Math.exp((17.625 * tempC) / (243.04 + tempC));
   }
 
-  public static speedOfSound(tempC: number): number {
-    return 331.3 + 0.606 * tempC;
+  /**
+   * Exact thermodynamic humid-air speed of sound: c = sqrt(gamma_h * R_h * T_K)
+   * Matches ICAO Doc 7488 (340.294 m/s @ 15°C dry, 331.32 m/s @ 0°C dry) and
+   * Cramer (1993) acoustic humidity shift via water-vapor mole fraction x_w.
+   */
+  public static speedOfSound(tempC: number, rhPct = 0, pressureHpa = 1013.25): number {
+    const tk = tempC + 273.15;
+    const es = UAtmosphericSubsystem.saturationVaporPressureHpa(tempC);
+    const ea = (Math.max(0, Math.min(100, rhPct)) / 100) * es;
+    const xw = Math.max(0, Math.min(0.1, ea / Math.max(100, pressureHpa)));
+    // Water vapor lowers mean molar mass (M_w/M_d = 0.62198) and slightly reduces gamma
+    const rHumid = 287.058 / (1 - xw * (1 - 0.62198));
+    const gammaHumid = 1.4 - 0.075 * xw;
+    return Math.sqrt(gammaHumid * rHumid * tk);
   }
 
   public static barometricPressureHpa(p0Hpa: number, deltaHeightM: number, tempC: number): number {

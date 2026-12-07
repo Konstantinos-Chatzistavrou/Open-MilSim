@@ -31,6 +31,7 @@ export interface AmmoSpec {
   readonly muzzleVelRefMs: number;
   readonly refBarrelMm: number;
   readonly barrelExponent: number;
+  readonly powderTempSensitivityMsPerC: number;
   readonly powderChargeGrains: number;
   readonly gasVelMultiplier: number;
   readonly penNIJ: NIJRating;
@@ -78,6 +79,7 @@ export interface ArmorSpec {
   readonly level: number;
   readonly massKg: number;
   readonly maxIntegrity: number;
+  readonly rhaResistanceMm: number;
   readonly stops: readonly NIJRating[];
   readonly ceramicBrittle: boolean;
   readonly description: string;

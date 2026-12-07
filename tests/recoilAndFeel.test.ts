@@ -116,10 +116,10 @@ describe('Arma-4 Recoil Biomechanics, Handling & Look/Feel Verification', () => 
     expect(Math.abs(sys.getSnapshot().bobOffsetY)).toBeLessThan(0.0005);
   });
 
-  it('12-gauge 00 buckshot spawns 8 independent pellets and AT-7 rocket accelerates during sustainer boost', () => {
+  it('12-gauge 00 buckshot spawns 9 independent pellets and AT-7 rocket accelerates during sustainer boost', () => {
     const sim = new SimulationWorld('thessalia_range', 'role_breacher');
     sim.step({ ...IDLE_INPUT, fireJustPressed: true, fireHeld: true }, FIXED_SIM_DT, () => 0.5);
-    expect(sim.getSnapshot().projectiles.length).toBe(8);
+    expect(sim.getSnapshot().projectiles.length).toBe(9);
 
     // AT-7 85mm HEAT rocket boost check
     const at7 = DT_Weapons.wpn_lnch_at7;

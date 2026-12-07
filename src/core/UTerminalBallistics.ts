@@ -16,26 +16,58 @@ export interface TargetHitResolution {
 }
 
 export class UTerminalBallistics {
+  /**
+   * De Marre Velocity & Obliquity Armor Penetration Scaling:
+   *   T_eff = T_ref * (v_impact / v_ref)^(10/7) * (cos(theta))^1.35
+   * Matches US Naval / Ordnance De Marre velocity exponent (1.42857) and sloped
+   * armor obliquity loss, paired with official NIJ 0101.07 / 0123.00 plate RHA resistance.
+   */
+  public static computeEffectivePenetrationMmRHA(
+    ammo: AmmoSpec,
+    impactVelMs: number,
+    refMuzzleVelMs: number,
+    cosObliquity = 1.0,
+  ): number {
+    if (ammo.penNIJ === 'AT') {
+      // Shaped-charge HEAT jet penetration is standoff/liner-driven, independent of impact velocity
+      const clampedCos = Math.max(0.25, Math.min(1.0, Math.abs(cosObliquity)));
+      return ammo.armorPenMmRHA * clampedCos;
+    }
+    const vRatio = Math.max(0.1, impactVelMs / Math.max(1, refMuzzleVelMs));
+    const clampedCos = Math.max(0.2, Math.min(1.0, Math.abs(cosObliquity)));
+    return ammo.armorPenMmRHA * Math.pow(vRatio, 1.42857) * Math.pow(clampedCos, 1.35);
+  }
+
   public static resolveArmorInteraction(
     armor: ArmorSpec,
     currentIntegrity: number,
     ammo: AmmoSpec,
     impactVelMs: number,
     refMuzzleVelMs: number,
-  ): { penetrated: boolean; newIntegrity: number; damageMultiplier: number } {
+    cosObliquity = 1.0,
+  ): { penetrated: boolean; newIntegrity: number; damageMultiplier: number; effectivePenMmRHA: number } {
+    const effectivePenMmRHA = UTerminalBallistics.computeEffectivePenetrationMmRHA(
+      ammo,
+      impactVelMs,
+      refMuzzleVelMs,
+      cosObliquity,
+    );
+
     if (armor.level <= 0 || currentIntegrity <= 0) {
-      return { penetrated: true, newIntegrity: currentIntegrity, damageMultiplier: 1.0 };
+      return { penetrated: true, newIntegrity: currentIntegrity, damageMultiplier: 1.0, effectivePenMmRHA };
     }
 
-    const stoppedByRating = armor.stops.includes(ammo.penNIJ);
-    // High velocity or degraded plate can defeat marginal armor
-    const velocityFactor = impactVelMs / Math.max(1, refMuzzleVelMs);
-    if (stoppedByRating && currentIntegrity > 15 && velocityFactor <= 1.15) {
+    // Remaining ballistic plate resistance degrades smoothly as plate sustains trauma/cracking
+    const integrityRatio = Math.max(0, Math.min(1, currentIntegrity / Math.max(1, armor.maxIntegrity)));
+    const effectiveResistanceMm = armor.rhaResistanceMm * (0.35 + 0.65 * integrityRatio);
+
+    if (effectivePenMmRHA <= effectiveResistanceMm && currentIntegrity > 15) {
       const deg = armor.ceramicBrittle ? 28 : 16;
       return {
         penetrated: false,
         newIntegrity: Math.max(0, currentIntegrity - deg),
-        damageMultiplier: 0.16, // Behind-Armor Blunt Trauma (BABT)
+        damageMultiplier: 0.16, // Behind-Armor Blunt Trauma (BABT / <=44mm Roma Plastilina backface deformation)
+        effectivePenMmRHA,
       };
     }
 
@@ -44,6 +76,7 @@ export class UTerminalBallistics {
       penetrated: true,
       newIntegrity: Math.max(0, currentIntegrity - deg),
       damageMultiplier: 0.85,
+      effectivePenMmRHA,
     };
   }
 
@@ -53,6 +86,7 @@ export class UTerminalBallistics {
     ammo: AmmoSpec,
     impactVelMs: number,
     refMuzzleVelMs: number,
+    cosObliquity = 1.0,
   ): TargetHitResolution {
     const kineticEnergyJ = 0.5 * ammo.massKg * impactVelMs * impactVelMs;
     const fragmented =
@@ -70,6 +104,7 @@ export class UTerminalBallistics {
         ammo,
         impactVelMs,
         refMuzzleVelMs,
+        cosObliquity,
       );
       penetrated = armorRes.penetrated;
       target.armorIntegrity = armorRes.newIntegrity;

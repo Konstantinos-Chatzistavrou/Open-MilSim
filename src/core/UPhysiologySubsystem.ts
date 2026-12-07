@@ -48,13 +48,27 @@ export class UPhysiologySubsystem {
   }
 
   /**
-   * Exact Pandolf (1977) Load-Carriage Metabolic Energy Equation (Watts).
-   * M = 1.5*W + 2.0*(W + L)*(L/W)^2 + eta*(W + L)*(1.5*V^2 + 0.35*V*G)
-   * W: body mass (kg), L: external load (kg), V: walking velocity (m/s),
-   * G: slope grade (%), eta: terrain factor (1.0 blacktop, 1.2 dirt, 1.8 bog).
+   * Exact Pandolf (1977) Load-Carriage Metabolic Equation (Watts) coupled with
+   * USARIEM Santee et al. (2001) Downhill Correction Factor for negative grades (G < 0).
+   * Prevents unrealistic metabolic drop on descents and models eccentric braking work.
    */
   public static computePandolfWatts(W: number, L: number, V: number, G: number, eta: number): number {
-    return 1.5 * W + 2.0 * (W + L) * Math.pow(L / W, 2) + eta * (W + L) * (1.5 * V * V + 0.35 * V * G);
+    const standingBase = 1.5 * W + 2.0 * (W + L) * Math.pow(L / W, 2);
+    const pandolf = standingBase + eta * (W + L) * (1.5 * V * V + 0.35 * V * G);
+    if (G >= 0 || V <= 0.05) {
+      return Math.max(standingBase, pandolf);
+    }
+
+    // Santee et al. (2001) USARIEM Downhill Correction Factor
+    const cf =
+      eta *
+      ((G * (W + L) * V) / 3.5 - ((W + L) * Math.pow(G + 6, 2)) / Math.max(1, W) + (25 - V * V));
+    const santee = pandolf - cf;
+
+    // Smooth transition over gentle slopes G in [-2%, 0%) so G=0 is continuous with Pandolf
+    const blend = Math.min(1, Math.abs(G) / 2.0);
+    const combined = pandolf * (1 - blend) + santee * blend;
+    return Math.max(standingBase, combined);
   }
 
   /**

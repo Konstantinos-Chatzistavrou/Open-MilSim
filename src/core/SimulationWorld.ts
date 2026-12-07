@@ -613,7 +613,7 @@ export class SimulationWorld {
     };
 
     // Barrel thermal heat gain from propellant energy (~30% of cartridge chemical energy heats barrel)
-    const vMuzzle = UBallisticsWorldSubsystem.computeBarrelMuzzleVelocity(weapon, ammo);
+    const vMuzzle = UBallisticsWorldSubsystem.computeBarrelMuzzleVelocity(weapon, ammo, this.atmo.tempC);
     const muzzleKE = 0.5 * ammo.massKg * (ammo.pellets ?? 1) * vMuzzle * vMuzzle;
     slotState.barrelTempC += (muzzleKE * 0.85) / Math.max(150, weapon.thermalMassJK);
     const thermalDeltaC = Math.max(0, slotState.barrelTempC - (this.atmo.tempC + 45));
@@ -644,7 +644,7 @@ export class SimulationWorld {
     const { weapon, ammo, slotState } = this.getActiveWeaponAndAmmo();
     const zeroDistM = ZERO_STEPS_M[slotState.zeroIdx] ?? 100;
     const zeroPitchRad = this.ballistics.getZeroPitchRad(weapon, ammo, zeroDistM);
-    const effectiveMuzzleVelMs = UBallisticsWorldSubsystem.computeBarrelMuzzleVelocity(weapon, ammo);
+    const effectiveMuzzleVelMs = UBallisticsWorldSubsystem.computeBarrelMuzzleVelocity(weapon, ammo, this.atmo.tempC);
     const millerSg = UBallisticsWorldSubsystem.computeMillerSg(
       ammo,
       weapon.twistIn,

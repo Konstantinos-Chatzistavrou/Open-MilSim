@@ -107,5 +107,12 @@ describe('Terminal Ballistics, 5-Zone Anatomy & TCCC / ATLS Physiology Verificat
     expect(faster).toBeGreaterThan(base * 1.5);
     expect(uphill).toBeGreaterThan(base * 1.4);
     expect(bog).toBeGreaterThan(base * 1.25);
+
+    // USARIEM Santee (2001) downhill correction: never drops below resting/standing cost, and steep -15% costs more than gentle -6%
+    const down6 = UPhysiologySubsystem.computePandolfWatts(78, 20, 1.5, -6, 1.0);
+    const down15 = UPhysiologySubsystem.computePandolfWatts(78, 20, 1.5, -15, 1.0);
+    const standing = UPhysiologySubsystem.computePandolfWatts(78, 20, 0, 0, 1.0);
+    expect(down6).toBeGreaterThan(standing * 2.0);
+    expect(down15).toBeGreaterThan(down6);
   });
 });
