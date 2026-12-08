@@ -178,4 +178,91 @@ describe('Arma-4 Recoil Biomechanics, Handling & Look/Feel Verification', () => 
     expect(delay).toBeGreaterThan((500 / cAir) * 0.92);
     expect(delay).toBeLessThan((500 / cAir) * 1.08);
   });
+
+  it('supports realistic Jump (gravity arc & landing dip), Crouch, Prone, and Sprint-into-Tactical-Slide', () => {
+    const sim = new SimulationWorld('thessalia_range', 'role_rifleman');
+    const baseGroundY = sim.playerPos.y;
+
+    // 1. Jump: Space launches vertically against gravity and lands with knee-compression dip
+    const jumpEvs = sim.step({ ...IDLE_INPUT, jumpPressed: true }, FIXED_SIM_DT, () => 0.5);
+    expect(jumpEvs.some((e) => e.type === 'PLAYER_MOVEMENT' && e.action === 'jump')).toBe(true);
+    expect(sim.grounded).toBe(false);
+    expect(sim.verticalVelMs).toBeGreaterThan(3.4);
+
+    let peakY = baseGroundY;
+    let landed = false;
+    for (let i = 0; i < 90; i++) {
+      const evs = sim.step(IDLE_INPUT, FIXED_SIM_DT, () => 0.5);
+      peakY = Math.max(peakY, sim.playerPos.y);
+      if (evs.some((e) => e.type === 'PLAYER_MOVEMENT' && e.action === 'land')) {
+        landed = true;
+        break;
+      }
+    }
+    expect(peakY - baseGroundY).toBeGreaterThan(0.55);
+    expect(peakY - baseGroundY).toBeLessThan(1.3);
+    expect(landed).toBe(true);
+    expect(sim.grounded).toBe(true);
+    expect(sim.landingDipM).toBeLessThan(0);
+
+    // 2. Crouch & Prone transitions lower eyeHeightM accurately
+    sim.step({ ...IDLE_INPUT, stanceCrouchPressed: true }, FIXED_SIM_DT, () => 0.5);
+    for (let i = 0; i < 40; i++) sim.step(IDLE_INPUT, FIXED_SIM_DT, () => 0.5);
+    expect(sim.stance).toBe('crouch');
+    expect(sim.eyeHeightM).toBeLessThan(1.15);
+    expect(sim.eyeHeightM).toBeGreaterThan(0.95);
+
+    sim.step({ ...IDLE_INPUT, stancePronePressed: true }, FIXED_SIM_DT, () => 0.5);
+    for (let i = 0; i < 45; i++) sim.step(IDLE_INPUT, FIXED_SIM_DT, () => 0.5);
+    expect(sim.stance).toBe('prone');
+    expect(sim.eyeHeightM).toBeLessThan(0.46);
+
+    // Pressing Jump from prone smoothly stands the operator back up
+    sim.step({ ...IDLE_INPUT, jumpPressed: true }, FIXED_SIM_DT, () => 0.5);
+    expect(sim.stance).toBe('stand');
+    expect(sim.grounded).toBe(true);
+
+    // 3. Tactical Combat Slide: Sprinting forward + Crouch launches a fast low slide that settles into crouch
+    for (let i = 0; i < 20; i++) {
+      sim.step({ ...IDLE_INPUT, moveZ: 1, sprint: true }, FIXED_SIM_DT, () => 0.5);
+    }
+    const sprintSpeed = sim.speedMs;
+    const slideEvs = sim.step(
+      { ...IDLE_INPUT, moveZ: 1, sprint: true, stanceCrouchPressed: true },
+      FIXED_SIM_DT,
+      () => 0.5,
+    );
+    expect(slideEvs.some((e) => e.type === 'PLAYER_MOVEMENT' && e.action === 'slide')).toBe(true);
+    expect(sim.sliding).toBe(true);
+    expect(sim.speedMs).toBeGreaterThan(sprintSpeed);
+
+    for (let i = 0; i < 55; i++) {
+      sim.step({ ...IDLE_INPUT, moveZ: 1 }, FIXED_SIM_DT, () => 0.5);
+    }
+    expect(sim.sliding).toBe(false);
+    expect(sim.stance).toBe('crouch');
+  });
+
+  it('sprint stamina hysteresis prevents 60Hz stutter/glitching when holding sprint continuously in mud/bog', () => {
+    const sim = new SimulationWorld('boreal_bog', 'role_rifleman');
+    let prevSpeed = 0;
+    let sharpReversals = 0;
+    let prevDir = 0;
+
+    // Hold Sprint + Forward continuously for 16 full seconds (960 ticks) through bog terrain
+    for (let i = 0; i < 960; i++) {
+      sim.step({ ...IDLE_INPUT, moveZ: 1, sprint: true }, FIXED_SIM_DT, () => 0.5);
+      const delta = sim.speedMs - prevSpeed;
+      const dir = Math.abs(delta) > 0.25 ? Math.sign(delta) : 0;
+      if (dir !== 0 && prevDir !== 0 && dir !== prevDir) {
+        sharpReversals += 1;
+      }
+      if (dir !== 0) prevDir = dir;
+      prevSpeed = sim.speedMs;
+    }
+
+    // With Schmitt-trigger stamina hysteresis (exhaust <= 4%, recover >= 24%) + smooth accel,
+    // there should be ZERO high-frequency speed reversals/glitches!
+    expect(sharpReversals).toBe(0);
+  });
 });

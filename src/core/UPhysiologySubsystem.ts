@@ -163,10 +163,10 @@ export class UPhysiologySubsystem {
     this.hydrationPct = Math.max(0, this.hydrationPct - (this.metabolicWatts / 9500) * dt);
 
     if (sprinting && speedMs > 1.5) {
-      const stamDrain = this.metabolicWatts / 46;
+      const stamDrain = this.metabolicWatts / 68;
       this.stamina = Math.max(0, this.stamina - stamDrain * dt);
     } else {
-      const recovery = this.hydrationPct < 30 ? 6.5 : 15.5;
+      const recovery = this.hydrationPct < 30 ? 6.5 : 14.0;
       this.stamina = Math.min(100, this.stamina + recovery * dt);
     }
 

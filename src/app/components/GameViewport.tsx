@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FIXED_SIM_DT, SimulationWorld } from '@/core';
-import type { AtmosphereConfig, RealWorldMapPayload, SimEvent, SimSnapshot } from '@/core';
+import type { AtmosphereConfig, OpenGridWeatherPreset, RealWorldMapPayload, SimEvent, SimSnapshot } from '@/core';
 import {
   AcousticAudioEngine,
   createWebGPURenderer,
@@ -405,6 +405,8 @@ export const GameViewport: React.FC = () => {
                 pushFeed(`QUALIFICATION CERTIFIED: ${ev.qualName}`, 'qual');
               } else if (ev.type === 'PLAYER_TRAUMA') {
                 pushFeed(`${ev.label} (${ev.penetrated ? 'PENETRATED' : 'STOPPED'})`, 'warn');
+              } else if (ev.type === 'TYRE_PUNCTURE') {
+                pushFeed(`BALLISTIC TYRE PUNCTURE: ${ev.wheelId} deflating (Ideal Gas leak)`, 'warn');
               } else if (ev.type === 'MED_COMPLETE') {
                 pushFeed(`TCCC Complete: ${ev.itemName}`, 'info');
               }
@@ -415,7 +417,8 @@ export const GameViewport: React.FC = () => {
           audio.updateAmbience(snap, rawDt);
           if (activeOverlayRef.current === 'none') {
             const surf = sim.terrain.getSurface(snap.player.position.x, snap.player.position.z);
-            audio.updateLocomotion(snap.player.speedMs, surf, rawDt);
+            const walkSpeed = snap.player.grounded && !snap.player.sliding ? snap.player.speedMs : 0;
+            audio.updateLocomotion(walkSpeed, surf, rawDt);
           }
 
           // Sync 3D PBR scene + multi-stage weapon animations -> play emitted foley cues
@@ -621,6 +624,15 @@ export const GameViewport: React.FC = () => {
           onSelectSector={handleSelectSector}
           onLoadCustomCoords={handleLoadCustomCoords}
           osmStatus={osmStatus}
+          onSelectWeatherPreset={(preset: OpenGridWeatherPreset) => {
+            simRef.current?.setWeatherPreset(preset);
+            setSnapshot(simRef.current!.getSnapshot());
+            pushFeed(`Open-Grid Dynamic Weather: ${preset.replace('_', ' ').toUpperCase()}`, 'info');
+          }}
+          onSetLocalHour={(hour: number) => {
+            simRef.current?.setLocalTimeHour(hour);
+            setSnapshot(simRef.current!.getSnapshot());
+          }}
           onUpdateAtmosphere={(patch: Partial<AtmosphereConfig>) => {
             simRef.current?.updateAtmosphere(patch);
             setSnapshot(simRef.current!.getSnapshot());

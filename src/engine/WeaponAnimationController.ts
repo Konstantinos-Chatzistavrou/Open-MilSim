@@ -226,15 +226,17 @@ export class WeaponAnimationController {
     }
 
     // ------------------------------------------------------------------------
-    // C. SPRINT TACTICAL LOW-READY POSE
+    // C. SPRINT TACTICAL LOW-READY POSE (smooth speed ramp — zero mud flicker)
     // ------------------------------------------------------------------------
-    const wantsSprintPose =
-      snapshot.player.speedMs > 4.2 &&
+    const sprintSpeedRamp =
       !snapshot.player.ads &&
       !snapshot.weapon.reloading &&
-      !this.inspectActive;
-    const sprintTarget = wantsSprintPose ? 1 : 0;
-    this.sprintBlend += (sprintTarget - this.sprintBlend) * Math.min(1, safeDt * 10);
+      !snapshot.player.sliding &&
+      !this.inspectActive &&
+      snapshot.player.stance === 'stand'
+        ? smoothstep(3.55, 4.45, snapshot.player.speedMs)
+        : 0;
+    this.sprintBlend += (sprintSpeedRamp - this.sprintBlend) * Math.min(1, safeDt * 8.5);
 
     if (this.sprintBlend > 0.002) {
       const sb = this.sprintBlend;

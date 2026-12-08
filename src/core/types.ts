@@ -4,6 +4,8 @@
 // ============================================================================
 
 import type { AmmoSpec, ArmorSpec, FireMode, SectorSpec, WeaponSpec } from '../data/schemas';
+import type { DynamicWeatherSample } from './UDynamicWeatherSubsystem';
+import type { VehicleSnapshot } from './UVehicleDynamicsSubsystem';
 import type { WeaponHandlingSnapshot } from './UWeaponRecoilSubsystem';
 
 export interface Vec3 {
@@ -123,6 +125,8 @@ export interface SimInput {
   zeroDownPressed: boolean;
   stanceCrouchPressed: boolean;
   stancePronePressed: boolean;
+  jumpPressed?: boolean;
+  interactPressed?: boolean;
   lean: -1 | 0 | 1;
   switchSlot: 1 | 2 | null;
 }
@@ -206,6 +210,8 @@ export interface SimSnapshot {
   tickCount: number;
   sector: SectorSpec;
   atmosphere: AtmosphereSnapshot;
+  weather: DynamicWeatherSample;
+  vehicles: VehicleSnapshot[];
   player: {
     position: Vec3;
     ue58Transform: UE58Transform;
@@ -213,6 +219,13 @@ export interface SimSnapshot {
     pitchRad: number;
     eyeHeightM: number;
     stance: Stance;
+    grounded: boolean;
+    verticalVelMs: number;
+    sliding: boolean;
+    slideProgress: number;
+    landingDipM: number;
+    inVehicleId: string | null;
+    nearVehicleLabel: string | null;
     lean: number;
     speedMs: number;
     ads: boolean;
@@ -283,6 +296,13 @@ export type SimEvent =
   | { type: 'PLAYER_TRAUMA'; zone: HitZone; penetrated: boolean; keJ: number; label: string }
   | { type: 'MED_START'; itemId: string; itemName: string }
   | { type: 'MED_COMPLETE'; itemId: string; itemName: string }
+  | {
+      type: 'PLAYER_MOVEMENT';
+      action: 'jump' | 'land' | 'slide' | 'crouch' | 'prone' | 'stand';
+      intensity?: number;
+    }
+  | { type: 'THUNDERCLAP'; delayS: number }
+  | { type: 'TYRE_PUNCTURE'; vehicleId: string; wheelId: 'FL' | 'FR' | 'RL' | 'RR'; pos: Vec3 }
   | { type: 'QUALIFICATION_UNLOCKED'; qualId: string; qualName: string };
 
 export type VerificationCategory =

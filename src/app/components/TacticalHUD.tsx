@@ -624,6 +624,63 @@ export const TacticalHUD: React.FC<TacticalHUDProps> = ({
       </div>
 
       {/* =================================================================== */}
+      {/* VEHICLE INTERACT PROMPT & OPEN-GRID 4-WHEEL TELEMETRY DASH          */}
+      {/* =================================================================== */}
+      {player.nearVehicleLabel && !player.inVehicleId && (
+        <div className="pointer-events-none fixed bottom-24 left-1/2 z-20 -translate-x-1/2 border border-[#d99b26]/70 bg-[#0b0e11]/88 px-3 py-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-[#e6e8e3] shadow-lg backdrop-blur-sm">
+          <span className="mr-1.5 border border-[#d99b26] bg-[#d99b26]/20 px-1.5 py-0.5 text-[#d99b26]">F</span>
+          ENTER {player.nearVehicleLabel}
+        </div>
+      )}
+
+      {player.inVehicleId && (() => {
+        const activeVeh = snapshot.vehicles.find((v) => v.instanceId === player.inVehicleId);
+        if (!activeVeh) return null;
+        const gearLabel = activeVeh.gear === 0 ? 'R' : activeVeh.gear === 1 ? 'N' : `${activeVeh.gear - 1}`;
+        return (
+          <div className="pointer-events-none fixed bottom-20 left-1/2 z-20 -translate-x-1/2 mil-panel mil-bracket px-3.5 py-2 backdrop-blur-md">
+            <div className="flex items-center justify-between gap-4 border-b border-[#e6e8e3]/12 pb-1 text-[10px] font-bold uppercase tracking-[0.14em]">
+              <span className="text-[#d99b26]">{activeVeh.name}</span>
+              <span className="text-[#9aa396]">OPEN-GRID MF 6.2 TYRES · [F] EXIT · [SPACE] HANDBRAKE</span>
+            </div>
+            <div className="mt-1.5 flex items-center gap-4 tabular-nums">
+              <div>
+                <div className="text-2xl font-black leading-none text-[#e6e8e3]">
+                  {Math.round(activeVeh.speedKmh)}
+                </div>
+                <div className="text-[8px] uppercase tracking-[0.16em] text-[#9aa396]">KM/H</div>
+              </div>
+              <div className="border-l border-[#e6e8e3]/15 pl-3">
+                <div className="text-sm font-bold text-[#d99b26]">
+                  G{gearLabel} · {Math.round(activeVeh.engineRpm)} RPM
+                </div>
+                <div className="text-[9px] text-[#9aa396]">
+                  WATER {snapshot.weather.surfaceWaterMm.toFixed(1)}mm · VIS {Math.round(snapshot.weather.visibilityM)}m
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 border-l border-[#e6e8e3]/15 pl-3 text-[9px]">
+                {activeVeh.wheels.map((w) => (
+                  <div
+                    key={w.id}
+                    className={
+                      w.punctured
+                        ? 'font-bold text-red-400'
+                        : w.hydroplaningLift > 0.15
+                          ? 'text-sky-300'
+                          : 'text-[#b9cfa2]'
+                    }
+                  >
+                    {w.id}: {Math.round(w.pressureKpa)}kPa {Math.round(w.surfaceTempC)}°C
+                    {w.punctured ? ' FLAT' : ''}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* =================================================================== */}
       {/* BOTTOM-LEFT: Arma Reforger Stance Silhouette, Stamina & ATLS Trauma */}
       {/* =================================================================== */}
       <div
@@ -672,8 +729,21 @@ export const TacticalHUD: React.FC<TacticalHUDProps> = ({
         {/* Main Stance + Vitals Tactical Module */}
         <div className="mil-panel mil-bracket flex items-center gap-2 sm:gap-2.5 px-2 py-1.5 sm:px-2.5 sm:py-2">
           {/* Arma Reforger Dynamic Stance Silhouette SVG */}
-          <div className="relative flex h-11 w-10 sm:h-13 sm:w-12 shrink-0 flex-col items-center justify-center border border-[#e6e8e3]/12 bg-[#0b0e11]/80">
+          <div className="relative flex h-13 w-11 sm:h-14 sm:w-12 shrink-0 flex-col items-center justify-center border border-[#e6e8e3]/12 bg-[#0b0e11]/80">
             <StanceSilhouetteSvg stance={player.stance} lean={player.lean} />
+            <span
+              className={`mt-0.5 text-[7px] font-bold uppercase tracking-[0.12em] ${
+                player.sliding
+                  ? 'text-[#d99b26]'
+                  : !player.grounded
+                    ? 'text-sky-300'
+                    : player.stance === 'prone'
+                      ? 'text-[#a3be8c]'
+                      : 'text-[#9aa396]'
+              }`}
+            >
+              {player.sliding ? 'SLIDE' : !player.grounded ? 'AIR' : player.stance.toUpperCase()}
+            </span>
             {/* Subtle lean direction chevrons */}
             {player.lean < -0.15 && (
               <span className="absolute left-0.5 top-0.5 text-[8px] font-bold text-[#d99b26]">◀</span>

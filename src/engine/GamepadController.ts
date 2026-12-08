@@ -54,6 +54,7 @@ export interface GamepadPollResult {
   zeroDownPressed: boolean;
   stanceCrouchPressed: boolean;
   stancePronePressed: boolean;
+  jumpPressed: boolean;
   lean: -1 | 0 | 1;
   cycleSlotPressed: boolean;
   inspectPressed: boolean;
@@ -224,6 +225,7 @@ function createEmptyPollResult(): GamepadPollResult {
     zeroDownPressed: false,
     stanceCrouchPressed: false,
     stancePronePressed: false,
+    jumpPressed: false,
     lean: 0,
     cycleSlotPressed: false,
     inspectPressed: false,
@@ -496,7 +498,7 @@ export class GamepadController {
     out.lean = rbHeld && !lbHeld ? 1 : lbHeld && !rbHeld ? -1 : 0;
 
     // --- Face Buttons & D-Pad ---
-    out.inspectPressed = justPressed(BTN_A_CROSS);
+    out.jumpPressed = justPressed(BTN_A_CROSS);
     out.reloadPressed = justPressed(BTN_X_SQUARE);
     out.cycleSlotPressed = justPressed(BTN_Y_TRIANGLE);
     out.zeroUpPressed = justPressed(BTN_DPAD_UP);

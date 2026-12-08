@@ -15,6 +15,7 @@ export interface KeybindMap {
   moveBackward: string;
   moveLeft: string;
   moveRight: string;
+  jump: string;
   sprintBreath: string;
   reload: string;
   cycleFireMode: string;
@@ -25,6 +26,7 @@ export interface KeybindMap {
   prone: string;
   leanLeft: string;
   leanRight: string;
+  interact: string;
   inspect: string;
   slot1: string;
   slot2: string;
@@ -80,6 +82,7 @@ export const DEFAULT_KEYBINDS: KeybindMap = {
   moveBackward: 'KeyS',
   moveLeft: 'KeyA',
   moveRight: 'KeyD',
+  jump: 'Space',
   sprintBreath: 'ShiftLeft',
   reload: 'KeyR',
   cycleFireMode: 'KeyB',
@@ -90,6 +93,7 @@ export const DEFAULT_KEYBINDS: KeybindMap = {
   prone: 'KeyZ',
   leanLeft: 'KeyQ',
   leanRight: 'KeyE',
+  interact: 'KeyF',
   inspect: 'KeyI',
   slot1: 'Digit1',
   slot2: 'Digit2',

@@ -128,6 +128,12 @@ export class ProvingGroundScene {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private skyDomeMesh: any = null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private sunLight: any = null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private hemiLight: any = null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private vehicleVisuals = new Map<string, { root: any; body: any; wheelPivots: any[]; wheelMeshes: any[] }>();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private windFlagPivot: any = null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private windFlagCloth: any = null;
@@ -313,6 +319,7 @@ export class ProvingGroundScene {
       }
     }
     this.targetVisuals.clear();
+    this.vehicleVisuals.clear();
     this.tracerPool = [];
     this.effects = [];
     this.bloodParticles = [];
@@ -335,6 +342,7 @@ export class ProvingGroundScene {
       isBoreal ? 0x263136 : 0x35402e,
       isBoreal ? 0.9 : 1.02,
     );
+    this.hemiLight = hemi;
     this.scene.add(hemi);
 
     const sun = new THREE.DirectionalLight(isBoreal ? 0xdbeafe : 0xfff2d6, isBoreal ? 1.45 : 1.85);
@@ -347,6 +355,7 @@ export class ProvingGroundScene {
       sun.shadow.camera.top = 120;
       sun.shadow.camera.bottom = -120;
     }
+    this.sunLight = sun;
     this.scene.add(sun);
 
     // Subtle cool rim fill from opposite horizon for crisp weapon/steel PBR highlights
@@ -414,6 +423,11 @@ export class ProvingGroundScene {
     // 6. Proving Ground Targets (5-zone anatomical dummies & PBR AR500 reactive steel)
     for (const t of snapshot.targets) {
       this.createTargetVisual(t);
+    }
+
+    // 6b. Drivable Open-Grid Tactical Wheeled Vehicles
+    for (const v of snapshot.vehicles) {
+      this.createVehicleVisual(v);
     }
 
     // 7. Live Weather Particle System (snow / alpine mist / valley pollen)
@@ -496,14 +510,34 @@ export class ProvingGroundScene {
     this.weatherPoints.visible = this.weatherParticlesEnabled;
     if (!this.weatherParticlesEnabled) return;
 
-    const isSnow = snapshot.sector.id === 'boreal_bog';
+    const w = snapshot.weather;
+    const isRain = w.rainMmPerHr > 0.35;
+    const isSnow = w.snowMmPerHr > 0.2 || snapshot.sector.id === 'boreal_bog';
     const isAlpine = snapshot.sector.id === 'alpine_ridge';
     const windRad = (snapshot.atmosphere.windAzDeg * Math.PI) / 180;
     const windSpeed = snapshot.atmosphere.windMs;
-    const windScale = isSnow ? 0.78 : isAlpine ? 0.65 : 0.35;
+    const windScale = isRain ? 0.52 : isSnow ? 0.78 : isAlpine ? 0.65 : 0.35;
     const windVx = Math.sin(windRad) * windSpeed * windScale;
     const windVz = -Math.cos(windRad) * windSpeed * windScale;
-    const fallSpeed = isSnow ? 2.4 : isAlpine ? 0.65 : 0.28;
+    const fallSpeed = isRain
+      ? 11.5 + Math.min(10, w.rainMmPerHr * 0.45)
+      : isSnow
+        ? 2.4 + Math.min(3, w.snowMmPerHr * 0.3)
+        : isAlpine
+          ? 0.65
+          : 0.28;
+
+    if (this.weatherPoints.material) {
+      this.weatherPoints.material.color.setHex(isRain ? 0xcbd5e1 : isSnow ? 0xf1f5f9 : isAlpine ? 0xcbd5e1 : 0xefe3c2);
+      this.weatherPoints.material.size = isRain ? 0.12 : isSnow ? 0.14 : isAlpine ? 0.095 : 0.065;
+      this.weatherPoints.material.opacity = isRain
+        ? Math.min(0.88, 0.35 + w.rainMmPerHr * 0.03)
+        : isSnow
+          ? 0.82
+          : isAlpine
+            ? 0.52
+            : 0.38;
+    }
 
     const cx = this.camera.position.x;
     const cy = this.camera.position.y;
@@ -1236,9 +1270,11 @@ export class ProvingGroundScene {
       const h = p.handling;
       const leanX = Math.cos(p.yawRad) * (p.lean * 0.28);
       const leanZ = -Math.sin(p.yawRad) * (p.lean * 0.28);
+      const slideRoll = p.sliding ? 0.13 * Math.sin(Math.min(1, p.slideProgress * 1.4) * Math.PI * 0.85) : 0;
+      const slideFovBoost = p.sliding ? 5.5 : 0;
       this.camera.position.set(
         p.position.x + leanX,
-        p.position.y + p.eyeHeightM + h.bobOffsetY * 0.45,
+        p.position.y + p.eyeHeightM + (p.landingDipM ?? 0) + (p.grounded && !p.sliding ? h.bobOffsetY * 0.45 : 0),
         p.position.z + leanZ,
       );
 
@@ -1247,16 +1283,16 @@ export class ProvingGroundScene {
       this.camera.rotation.order = 'YXZ';
       this.camera.rotation.y = effYaw;
       this.camera.rotation.x = effPitch;
-      this.camera.rotation.z = -p.lean * 0.12 + h.weaponRollRad * 0.18;
+      this.camera.rotation.z = -p.lean * 0.12 + slideRoll + h.weaponRollRad * 0.18;
 
       const optic = snapshot.weapon.weapon.optics[snapshot.weapon.opticIndex] ?? snapshot.weapon.weapon.optics[0];
-      const targetFov = p.ads ? optic.fovDeg : baseFov;
+      const targetFov = p.ads ? optic.fovDeg : baseFov + slideFovBoost;
       this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 14);
       this.camera.updateProjectionMatrix();
 
-      // Hide 3D viewmodel when looking through full magnified scope overlay
+      // Hide 3D viewmodel when looking through magnified scope overlay OR driving a tactical vehicle
       const scopedOverlay = p.ads && optic.isScope;
-      this.weaponRoot.visible = !scopedOverlay;
+      this.weaponRoot.visible = !scopedOverlay && !p.inVehicleId;
 
       // Multi-stage weapon animation controller
       const animRes = this.weaponAnim.update(snapshot, events, dt);
@@ -1433,6 +1469,53 @@ export class ProvingGroundScene {
       } else {
         tv.hitMat.color.setHex(tv.baseColorHex);
       }
+    }
+
+    // 4b. Sync Drivable Open-Grid Wheeled Vehicles (chassis pitch/roll + 4 independent steering/spinning wheels)
+    for (const v of snapshot.vehicles) {
+      let vis = this.vehicleVisuals.get(v.instanceId);
+      if (!vis) {
+        this.createVehicleVisual(v);
+        vis = this.vehicleVisuals.get(v.instanceId);
+      }
+      if (!vis) continue;
+      vis.root.position.set(v.position.x, v.position.y, v.position.z);
+      vis.root.rotation.order = 'YXZ';
+      vis.root.rotation.y = v.yawRad;
+      vis.body.rotation.x = v.pitchRad;
+      vis.body.rotation.z = v.rollRad;
+      for (let wi = 0; wi < 4 && wi < v.wheels.length; wi++) {
+        const wd = v.wheels[wi];
+        const pivot = vis.wheelPivots[wi];
+        const mesh = vis.wheelMeshes[wi];
+        if (!pivot || !mesh) continue;
+        const deflatedDrop = wd.punctured ? Math.max(0, (200 - wd.pressureKpa) / 200) * 0.14 : 0;
+        pivot.position.set(wd.localX, wd.radiusM + 0.12 - wd.compressionM * 0.35 - deflatedDrop, wd.localZ);
+        pivot.rotation.y = wd.steerAngleRad;
+        mesh.rotation.x = -wd.spinAngleRad;
+        mesh.scale.set(1, wd.punctured && wd.pressureKpa < 90 ? 0.84 : 1, 1);
+      }
+    }
+
+    // 4c. Sync Open-Grid Dynamic Weather (NOAA sun elevation, cloud darkening, fog density & lightning flash)
+    const w = snapshot.weather;
+    if (this.sunLight && this.hemiLight) {
+      const elRad = (Math.max(4, w.sunElevationDeg) * Math.PI) / 180;
+      const azRad = (w.sunAzimuthDeg * Math.PI) / 180;
+      const rSun = 240;
+      this.sunLight.position.set(
+        Math.sin(azRad) * Math.cos(elRad) * rSun,
+        Math.sin(elRad) * rSun,
+        -Math.cos(azRad) * Math.cos(elRad) * rSun,
+      );
+      const dayFactor = Math.max(0.08, Math.min(1, (w.sunElevationDeg + 4) / 35));
+      const cloudAtten = 1.0 - w.cloudCover * 0.62;
+      const flashBoost = w.lightningFlash01 * 4.2;
+      this.sunLight.intensity = 1.85 * dayFactor * cloudAtten + flashBoost;
+      this.hemiLight.intensity = 0.28 + 0.72 * dayFactor * (1 - w.cloudCover * 0.3) + w.lightningFlash01 * 1.4;
+    }
+    if (this.scene.fog) {
+      this.scene.fog.density = Math.max(snapshot.sector.fogDensity, w.fogDensity);
     }
 
     // 5. Sync Active Ballistic Tracers
@@ -1734,6 +1817,118 @@ export class ProvingGroundScene {
     if (width <= 0 || height <= 0) return;
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
+  }
+
+  private createVehicleVisual(v: SimSnapshot['vehicles'][number]): void {
+    const THREE = this.THREE;
+    const root = new THREE.Group();
+    const body = new THREE.Group();
+    root.add(body);
+
+    const isAtv = v.specId === 'veh_recon_atv';
+    const hullMat = new THREE.MeshStandardMaterial({
+      color: isAtv ? 0x6f684e : 0x454f3b, // matte NATO olive drab / desert tan
+      roughness: 0.78,
+      metalness: 0.22,
+    });
+    const armorTrimMat = new THREE.MeshStandardMaterial({
+      color: 0x22262b,
+      roughness: 0.65,
+      metalness: 0.45,
+    });
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0x16222c,
+      roughness: 0.18,
+      metalness: 0.35,
+      transparent: true,
+      opacity: 0.52,
+    });
+    const tireMat = new THREE.MeshStandardMaterial({
+      color: 0x1a1c1e,
+      roughness: 0.92,
+      metalness: 0.05,
+    });
+    const rimMat = new THREE.MeshStandardMaterial({
+      color: 0x474d44,
+      roughness: 0.55,
+      metalness: 0.6,
+    });
+
+    if (isAtv) {
+      // LT-4 Recon Side-by-Side tubular tactical frame
+      const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.55, 2.9), hullMat);
+      chassis.position.set(0, 0.72, 0);
+      body.add(chassis);
+      const hood = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.32, 0.95), hullMat);
+      hood.position.set(0, 1.05, -0.95);
+      body.add(hood);
+      // Roll-cage bars
+      for (const sx of [-0.66, 0.66]) {
+        const postF = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.92, 6), armorTrimMat);
+        postF.position.set(sx, 1.42, -0.35);
+        postF.rotation.x = -0.22;
+        body.add(postF);
+        const postR = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.9, 6), armorTrimMat);
+        postR.position.set(sx, 1.42, 0.72);
+        body.add(postR);
+        const roofRail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 1.15), armorTrimMat);
+        roofRail.position.set(sx, 1.84, 0.22);
+        body.add(roofRail);
+      }
+    } else {
+      // M4x4 Armored Tactical Utility (JLTV / HMMWV silhouette)
+      const lowerHull = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.68, 4.65), hullMat);
+      lowerHull.position.set(0, 0.94, 0);
+      body.add(lowerHull);
+      const hood = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.36, 1.55), hullMat);
+      hood.position.set(0, 1.40, -1.45);
+      body.add(hood);
+      const cab = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.84, 2.05), hullMat);
+      cab.position.set(0, 1.66, 0.15);
+      body.add(cab);
+      const bed = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.44, 1.25), armorTrimMat);
+      bed.position.set(0, 1.46, 1.68);
+      body.add(bed);
+      const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.56, 0.08), glassMat);
+      windshield.position.set(0, 1.70, -0.84);
+      windshield.rotation.x = -0.24;
+      body.add(windshield);
+      const bumper = new THREE.Mesh(new THREE.BoxGeometry(2.08, 0.26, 0.28), armorTrimMat);
+      bumper.position.set(0, 0.78, -2.42);
+      body.add(bumper);
+    }
+
+    // 4 independent steering/spinning off-road tyres
+    const wheelPivots: any[] = [];
+    const wheelMeshes: any[] = [];
+    for (const wd of v.wheels) {
+      const pivot = new THREE.Group();
+      pivot.position.set(wd.localX, wd.radiusM, wd.localZ);
+      const wheelGroup = new THREE.Group();
+      const tireGeo = new THREE.CylinderGeometry(wd.radiusM, wd.radiusM, isAtv ? 0.28 : 0.34, 18);
+      tireGeo.rotateZ(Math.PI / 2);
+      const tireMesh = new THREE.Mesh(tireGeo, tireMat);
+      wheelGroup.add(tireMesh);
+
+      const rimGeo = new THREE.CylinderGeometry(wd.radiusM * 0.56, wd.radiusM * 0.56, isAtv ? 0.30 : 0.36, 10);
+      rimGeo.rotateZ(Math.PI / 2);
+      const rimMesh = new THREE.Mesh(rimGeo, rimMat);
+      wheelGroup.add(rimMesh);
+
+      // Spoke bar so wheel spin is clearly visible!
+      const spoke = new THREE.Mesh(new THREE.BoxGeometry(isAtv ? 0.31 : 0.37, wd.radiusM * 0.95, 0.08), armorTrimMat);
+      wheelGroup.add(spoke);
+
+      pivot.add(wheelGroup);
+      root.add(pivot);
+      wheelPivots.push(pivot);
+      wheelMeshes.push(wheelGroup);
+    }
+
+    root.position.set(v.position.x, v.position.y, v.position.z);
+    root.rotation.y = v.yawRad;
+    this.scene.add(root);
+    this.vehicleVisuals.set(v.instanceId, { root, body, wheelPivots, wheelMeshes });
   }
 
   public dispose(): void {

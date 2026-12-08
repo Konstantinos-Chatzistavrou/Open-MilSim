@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { UBallisticsWorldSubsystem } from '@/core';
-import type { AtmosphereConfig, SimSnapshot } from '@/core';
+import type { AtmosphereConfig, OpenGridWeatherPreset, SimSnapshot } from '@/core';
 import {
   DT_Ammunition,
   DT_Armor_NIJ010107,
@@ -23,6 +23,8 @@ interface ArmoryModalProps {
   onSelectSector: (sectorId: string) => void;
   onLoadCustomCoords?: (latDeg: number, lonDeg: number, label: string) => void;
   osmStatus?: string;
+  onSelectWeatherPreset?: (preset: OpenGridWeatherPreset) => void;
+  onSetLocalHour?: (hour: number) => void;
   onUpdateAtmosphere: (patch: Partial<AtmosphereConfig>) => void;
   onTriggerTraumaDrill: (kind: 'arterial_arm' | 'thorax_plate_test' | 'leg_fracture') => void;
   onUseMed: (itemId: string) => void;
@@ -51,6 +53,8 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
   onSelectSector,
   onLoadCustomCoords,
   osmStatus,
+  onSelectWeatherPreset,
+  onSetLocalHour,
   onUpdateAtmosphere,
   onTriggerTraumaDrill,
   onUseMed,
@@ -388,6 +392,65 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
                   <div className="text-[10px] text-slate-400">
                     Legal Open Data: © OpenStreetMap contributors (ODbL 1.0) · Copernicus DEM (CC-BY 4.0) · Sentinel-2 cloudless by EOX (CC-BY 4.0).
                   </div>
+                </div>
+              )}
+
+              {onSelectWeatherPreset && (
+                <div className="space-y-2 rounded border border-slate-800 bg-slate-900/70 p-3 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-sky-300">
+                      Open-Grid Dynamic Weather v2
+                    </span>
+                    <span className="text-[10px] text-slate-400 tabular-nums">
+                      Rain {snapshot.weather.rainMmPerHr.toFixed(1)}mm/h · Water {snapshot.weather.surfaceWaterMm.toFixed(2)}mm · Ice {Math.round(snapshot.weather.ice01 * 100)}%
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        ['clear', 'Clear Sky'],
+                        ['partly_cloudy', 'Partly Cloudy'],
+                        ['dynamic_front', 'Dynamic Front'],
+                        ['light_rain', 'Light Rain'],
+                        ['heavy_storm', 'Heavy Storm'],
+                        ['drying_ground', 'Drying Track'],
+                      ] as const
+                    ).map(([presetId, label]) => (
+                      <button
+                        key={presetId}
+                        type="button"
+                        onClick={() => onSelectWeatherPreset(presetId)}
+                        className={`rounded border px-2 py-1 text-[10px] font-semibold cursor-pointer ${
+                          snapshot.weather.preset === presetId
+                            ? 'border-sky-400 bg-sky-500/25 text-sky-200'
+                            : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-slate-500'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  {onSetLocalHour && (
+                    <label className="block pt-1">
+                      <div className="flex justify-between text-[11px]">
+                        <span>Solar Time of Day (NOAA Ephemeris)</span>
+                        <span className="text-amber-300 tabular-nums">
+                          {Math.floor(snapshot.weather.localHour).toString().padStart(2, '0')}:
+                          {Math.floor((snapshot.weather.localHour % 1) * 60).toString().padStart(2, '0')} (Sun{' '}
+                          {snapshot.weather.sunElevationDeg.toFixed(0)}°)
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={5}
+                        max={21}
+                        step={0.5}
+                        value={snapshot.weather.localHour}
+                        onChange={(e) => onSetLocalHour(Number(e.target.value))}
+                        className="w-full accent-sky-400"
+                      />
+                    </label>
+                  )}
                 </div>
               )}
 

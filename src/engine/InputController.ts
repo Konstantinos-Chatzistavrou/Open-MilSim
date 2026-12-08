@@ -56,6 +56,8 @@ export type TriggerableAction =
   | 'optic'
   | 'zeroUp'
   | 'zeroDown'
+  | 'jump'
+  | 'interact'
   | 'crouch'
   | 'prone'
   | 'slot1'
@@ -95,6 +97,8 @@ export class InputController {
   private zeroDownPressed = false;
   private stanceCrouchPressed = false;
   private stancePronePressed = false;
+  private jumpPressed = false;
+  private interactPressed = false;
   private switchSlot: 1 | 2 | null = null;
 
   // Auxiliary UI / animation action flags
@@ -182,8 +186,16 @@ export class InputController {
   }
 
   public requestPointerLock(): void {
-    if (this.canvas && document.pointerLockElement !== this.canvas) {
-      this.canvas.requestPointerLock?.();
+    if (!this.canvas || document.pointerLockElement === this.canvas) return;
+    try {
+      const maybePromise = this.canvas.requestPointerLock?.() as unknown as Promise<void> | undefined;
+      if (maybePromise && typeof maybePromise.catch === 'function') {
+        maybePromise.catch(() => {
+          // Ignore Chrome pointer-lock cooldown (SecurityError) or gesture restrictions (NotAllowedError)
+        });
+      }
+    } catch {
+      // Ignore synchronous pointer lock errors on unsupported browsers
     }
   }
 
@@ -233,6 +245,8 @@ export class InputController {
     else if (action === 'optic') this.cycleOpticPressed = true;
     else if (action === 'zeroUp') this.zeroUpPressed = true;
     else if (action === 'zeroDown') this.zeroDownPressed = true;
+    else if (action === 'jump') this.jumpPressed = true;
+    else if (action === 'interact') this.interactPressed = true;
     else if (action === 'crouch') this.stanceCrouchPressed = true;
     else if (action === 'prone') this.stancePronePressed = true;
     else if (action === 'slot1') {
@@ -282,6 +296,8 @@ export class InputController {
         zeroDownPressed: false,
         stanceCrouchPressed: false,
         stancePronePressed: false,
+        jumpPressed: false,
+        interactPressed: false,
         lean: 0,
         switchSlot: null,
       };
@@ -329,6 +345,8 @@ export class InputController {
       zeroDownPressed: this.zeroDownPressed || gp.zeroDownPressed,
       stanceCrouchPressed: this.stanceCrouchPressed || gp.stanceCrouchPressed,
       stancePronePressed: this.stancePronePressed || gp.stancePronePressed,
+      jumpPressed: this.jumpPressed || gp.jumpPressed,
+      interactPressed: this.interactPressed,
       lean: kbLean !== 0 ? kbLean : gp.lean !== 0 ? gp.lean : this.touchLean,
       switchSlot: resolvedSwitchSlot,
     };
@@ -476,6 +494,8 @@ export class InputController {
     this.zeroDownPressed = false;
     this.stanceCrouchPressed = false;
     this.stancePronePressed = false;
+    this.jumpPressed = false;
+    this.interactPressed = false;
     this.switchSlot = null;
   }
 
@@ -509,8 +529,8 @@ export class InputController {
 
     const kb = this.keybinds;
 
-    // Prevent browser focus cycling when Tab is bound to Armory
-    if (e.code === kb.armory && kb.armory === 'Tab') {
+    // Prevent browser scrolling / button click when Space or Tab is pressed during gameplay
+    if ((e.code === kb.armory && kb.armory === 'Tab') || (this.enabled && e.code === kb.jump && kb.jump === 'Space')) {
       e.preventDefault();
     }
 
@@ -555,9 +575,19 @@ export class InputController {
       (e.code === 'PageDown' && kb.zeroDown === 'BracketLeft' && !this.isKeyBoundElsewhere('PageDown', 'zeroDown'))
     ) {
       this.zeroDownPressed = true;
-    } else if (e.code === kb.crouch) {
+    } else if (e.code === kb.jump) {
+      this.jumpPressed = true;
+    } else if (e.code === kb.interact) {
+      this.interactPressed = true;
+    } else if (
+      e.code === kb.crouch ||
+      (e.code === 'ControlLeft' && kb.crouch === 'KeyC' && !this.isKeyBoundElsewhere('ControlLeft', 'crouch'))
+    ) {
       this.stanceCrouchPressed = true;
-    } else if (e.code === kb.prone) {
+    } else if (
+      e.code === kb.prone ||
+      (e.code === 'KeyX' && kb.prone === 'KeyZ' && !this.isKeyBoundElsewhere('KeyX', 'prone'))
+    ) {
       this.stancePronePressed = true;
     } else if (e.code === kb.slot1) {
       this.switchSlot = 1;

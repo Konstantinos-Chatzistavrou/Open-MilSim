@@ -90,6 +90,7 @@ export class ModelAssetLoader {
   private prototypeCache = new Map<string, any>();
   private availabilityCache = new Map<string, boolean>();
   private inFlight = new Map<string, Promise<LoadedWeaponRig | null>>();
+  private installedManifestPromise: Promise<Set<string>> | null = null;
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   constructor(THREE: any) {
@@ -146,8 +147,30 @@ export class ModelAssetLoader {
     return this.gltfLoaderPromise;
   }
 
+  private async getInstalledLocalGlbs(): Promise<Set<string>> {
+    if (!this.installedManifestPromise) {
+      this.installedManifestPromise = (async () => {
+        if (typeof window === 'undefined' || typeof fetch === 'undefined') return new Set<string>();
+        try {
+          const res = await fetch('/models/manifest.json', { cache: 'force-cache' });
+          if (!res.ok) return new Set<string>();
+          const data = (await res.json()) as { installed?: string[] };
+          return new Set(Array.isArray(data.installed) ? data.installed : []);
+        } catch {
+          return new Set<string>();
+        }
+      })();
+    }
+    return this.installedManifestPromise;
+  }
+
   private async probeLocalGlb(url: string): Promise<boolean> {
     if (typeof window === 'undefined' || typeof fetch === 'undefined') return false;
+    const installed = await this.getInstalledLocalGlbs();
+    const filename = url.split('/').pop() ?? '';
+    if (!installed.has(url) && !installed.has(filename)) {
+      return false;
+    }
     try {
       const res = await fetch(url, { method: 'HEAD', cache: 'force-cache' });
       if (!res.ok) return false;

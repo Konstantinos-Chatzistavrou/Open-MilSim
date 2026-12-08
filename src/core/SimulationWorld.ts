@@ -16,6 +16,7 @@ import {
   DT_Medical,
   DT_Roles,
   DT_Sectors,
+  DT_Vehicles,
   DT_Weapons,
 } from '../data';
 import type { AmmoSpec, FireMode, SectorSpec, WeaponSpec } from '../data/schemas';
@@ -32,9 +33,15 @@ import type {
 } from './types';
 import { UAtmosphericSubsystem, type AtmosphereConfig } from './UAtmosphericSubsystem';
 import { UBallisticsWorldSubsystem } from './UBallisticsWorldSubsystem';
+import {
+  UDynamicWeatherSubsystem,
+  type DynamicWeatherSample,
+  type OpenGridWeatherPreset,
+} from './UDynamicWeatherSubsystem';
 import { UPhysiologySubsystem } from './UPhysiologySubsystem';
 import { URoleQualificationSubsystem } from './URoleQualificationSubsystem';
 import { UTerminalBallistics } from './UTerminalBallistics';
+import { UVehicleDynamicsSubsystem } from './UVehicleDynamicsSubsystem';
 import { UWeaponRecoilSubsystem } from './UWeaponRecoilSubsystem';
 import type { RealWorldDemGrid } from './UGeoProjectionSubsystem';
 import { UWorldTerrainMath } from './UWorldTerrainMath';
@@ -55,11 +62,17 @@ interface EquippedSlotState {
 export class SimulationWorld {
   public sector: SectorSpec;
   public atmo: UAtmosphericSubsystem;
+  public weather: UDynamicWeatherSubsystem;
+  public vehicles: UVehicleDynamicsSubsystem;
   public terrain: UWorldTerrainMath;
   public ballistics: UBallisticsWorldSubsystem;
   public phys: UPhysiologySubsystem;
   public quals: URoleQualificationSubsystem;
   public recoil: UWeaponRecoilSubsystem;
+
+  public inVehicleId: string | null = null;
+  private weatherDrivesAtmo = false;
+  private cachedWeatherSample: DynamicWeatherSample;
 
   public timeS = 0;
   public tickCount = 0;
@@ -70,7 +83,20 @@ export class SimulationWorld {
   public pitchRad = 0;
   public stance: Stance = 'stand';
   public eyeHeightM = 1.62;
+  public grounded = true;
+  public verticalVelMs = 0;
+  public velX = 0;
+  public velZ = 0;
+  public sliding = false;
+  public slideTimerS = 0;
+  private slideDurationS = 0.68;
+  private slideCooldownS = 0;
+  private slideDirX = 0;
+  private slideDirZ = -1;
+  private slideSpeedMs = 0;
+  public landingDipM = 0;
   public lean = 0;
+  private sprintExhausted = false;
   public speedMs = 0;
   public ads = false;
   public holdingBreath = false;
@@ -108,6 +134,18 @@ export class SimulationWorld {
       terrainEta: this.sector.terrainEta,
     });
     this.terrain = new UWorldTerrainMath(this.sector.seed);
+    this.weather = new UDynamicWeatherSubsystem({
+      preset: this.sector.id === 'boreal_bog' ? 'light_rain' : 'partly_cloudy',
+      seed: this.sector.seed,
+      latitudeDeg: this.sector.latDeg,
+      baseAmbientC: this.sector.tempC,
+      baseHumidity: this.sector.rhPct / 100,
+      baseWindMps: this.sector.windMs,
+      windDirectionDeg: this.sector.windAzDeg,
+      basePressureHpa: this.sector.pressureHpa,
+    });
+    this.cachedWeatherSample = this.weather.sampleAt(0, 0);
+    this.vehicles = new UVehicleDynamicsSubsystem();
     this.ballistics = new UBallisticsWorldSubsystem(this.atmo, this.terrain);
     this.quals = new URoleQualificationSubsystem();
     this.recoil = new UWeaponRecoilSubsystem();
@@ -124,6 +162,42 @@ export class SimulationWorld {
 
     this.playerPos = { x: 0, y: this.terrain.getHeight(0, 4), z: 4 };
     this.buildProvingGroundTargets();
+    this.spawnProvingGroundVehicles();
+  }
+
+  public spawnProvingGroundVehicles(): void {
+    this.vehicles.vehicles = [];
+    this.inVehicleId = null;
+    const m4x4 = DT_Vehicles.find((v) => v.id === 'veh_m4x4_scout') ?? DT_Vehicles[0];
+    const atv = DT_Vehicles.find((v) => v.id === 'veh_recon_atv') ?? DT_Vehicles[1];
+    if (m4x4) {
+      this.vehicles.spawnVehicle('pg_m4x4_1', m4x4, 13.5, 2.0, 0, this.terrain, this.sector.tempC);
+    }
+    if (atv) {
+      this.vehicles.spawnVehicle('pg_atv_1', atv, -13.5, 2.0, 0, this.terrain, this.sector.tempC);
+    }
+  }
+
+  public setWeatherPreset(preset: OpenGridWeatherPreset, localHour?: number): void {
+    this.weatherDrivesAtmo = true;
+    this.weather.configure({
+      preset,
+      ...(localHour !== undefined ? { startHourLocal: localHour } : {}),
+    });
+    this.cachedWeatherSample = this.weather.sampleAt(this.playerPos.x, this.playerPos.z);
+    this.atmo.updateConditions({
+      tempC: this.cachedWeatherSample.ambientAirC,
+      rhPct: Math.round(this.cachedWeatherSample.humidity01 * 100),
+      pressureHpa: this.cachedWeatherSample.barometricHpa,
+      windMs: this.cachedWeatherSample.windSpeedMps,
+      windAzDeg: this.cachedWeatherSample.windDirectionDeg,
+    });
+    this.ballistics.clearZeroCache();
+  }
+
+  public setLocalTimeHour(hour: number): void {
+    this.weather.configure({ startHourLocal: hour });
+    this.cachedWeatherSample = this.weather.sampleAt(this.playerPos.x, this.playerPos.z);
   }
 
   private makeSlotState(weaponId: string, mags: number): EquippedSlotState {
@@ -234,6 +308,9 @@ export class SimulationWorld {
     for (const t of this.targets) {
       t.position.y = this.terrain.getHeight(t.position.x, t.position.z);
     }
+    for (const v of this.vehicles.vehicles) {
+      v.position.y = this.terrain.getHeight(v.position.x, v.position.z);
+    }
   }
 
   public setSector(sectorId: string): void {
@@ -251,9 +328,22 @@ export class SimulationWorld {
       terrainEta: found.terrainEta,
     });
     this.terrain = new UWorldTerrainMath(found.seed);
+    this.weather.configure({
+      preset: found.id === 'boreal_bog' ? 'light_rain' : 'partly_cloudy',
+      seed: found.seed,
+      latitudeDeg: found.latDeg,
+      baseAmbientC: found.tempC,
+      baseHumidity: found.rhPct / 100,
+      baseWindMps: found.windMs,
+      windDirectionDeg: found.windAzDeg,
+      basePressureHpa: found.pressureHpa,
+    });
+    this.weatherDrivesAtmo = false;
+    this.cachedWeatherSample = this.weather.sampleAt(0, 0);
     this.ballistics = new UBallisticsWorldSubsystem(this.atmo, this.terrain);
     this.playerPos = { x: 0, y: this.terrain.getHeight(0, 4), z: 4 };
     this.buildProvingGroundTargets();
+    this.spawnProvingGroundVehicles();
   }
 
   /**
@@ -308,13 +398,35 @@ export class SimulationWorld {
       terrainEta: this.sector.terrainEta,
     });
     this.terrain = new UWorldTerrainMath(this.sector.seed);
+    this.weather.configure({
+      preset: 'partly_cloudy',
+      seed: this.sector.seed,
+      latitudeDeg: this.sector.latDeg,
+      baseAmbientC: this.sector.tempC,
+      baseHumidity: this.sector.rhPct / 100,
+      baseWindMps: this.sector.windMs,
+      windDirectionDeg: this.sector.windAzDeg,
+      basePressureHpa: this.sector.pressureHpa,
+    });
+    this.weatherDrivesAtmo = false;
+    this.cachedWeatherSample = this.weather.sampleAt(0, 0);
     this.ballistics = new UBallisticsWorldSubsystem(this.atmo, this.terrain);
     this.playerPos = { x: 0, y: this.terrain.getHeight(0, 4), z: 4 };
     this.buildProvingGroundTargets();
+    this.spawnProvingGroundVehicles();
   }
 
   public updateAtmosphere(patch: Partial<AtmosphereConfig>): void {
     this.atmo.updateConditions(patch);
+    this.weather.configure({
+      ...(patch.tempC !== undefined ? { baseAmbientC: patch.tempC } : {}),
+      ...(patch.rhPct !== undefined ? { baseHumidity: patch.rhPct / 100 } : {}),
+      ...(patch.pressureHpa !== undefined ? { basePressureHpa: patch.pressureHpa } : {}),
+      ...(patch.windMs !== undefined ? { baseWindMps: patch.windMs } : {}),
+      ...(patch.windAzDeg !== undefined ? { windDirectionDeg: patch.windAzDeg } : {}),
+    });
+    this.weatherDrivesAtmo = false;
+    this.cachedWeatherSample = this.weather.sampleAt(this.playerPos.x, this.playerPos.z);
     this.ballistics.clearZeroCache();
   }
 
@@ -438,6 +550,64 @@ export class SimulationWorld {
     this.tickCount += 1;
     this.atmo.tick(dt);
 
+    // 0. Open-Grid Dynamic Weather v2 tick + coupling into ballistics atmosphere
+    this.weather.step(dt, this.atmo.cAirMs);
+    this.cachedWeatherSample = this.weather.sampleAt(this.playerPos.x, this.playerPos.z);
+    if (this.cachedWeatherSample.thunderPendingDelayS > 0) {
+      events.push({ type: 'THUNDERCLAP', delayS: this.cachedWeatherSample.thunderPendingDelayS });
+    }
+    if (this.weatherDrivesAtmo && this.tickCount % 6 === 0) {
+      this.atmo.updateConditions({
+        tempC: this.cachedWeatherSample.ambientAirC,
+        rhPct: Math.round(this.cachedWeatherSample.humidity01 * 100),
+        pressureHpa: this.cachedWeatherSample.barometricHpa,
+        windMs: this.cachedWeatherSample.windSpeedMps,
+        windAzDeg: this.cachedWeatherSample.windDirectionDeg,
+      });
+    }
+
+    // 0b. Enter / Exit nearby wheeled tactical vehicle (F key / Interact)
+    if (input.interactPressed) {
+      if (this.inVehicleId) {
+        const veh = this.vehicles.vehicles.find((v) => v.instanceId === this.inVehicleId);
+        if (veh) {
+          veh.occupantIsPlayer = false;
+          const exitLeftX = -Math.cos(veh.yawRad) * 2.25;
+          const exitLeftZ = Math.sin(veh.yawRad) * 2.25;
+          this.playerPos.x = veh.position.x + exitLeftX;
+          this.playerPos.z = veh.position.z + exitLeftZ;
+          this.playerPos.y = this.terrain.getHeight(this.playerPos.x, this.playerPos.z);
+          this.yawRad = veh.yawRad;
+          this.grounded = true;
+          this.verticalVelMs = 0;
+          this.sliding = false;
+          this.stance = 'stand';
+        }
+        this.inVehicleId = null;
+        events.push({ type: 'PLAYER_MOVEMENT', action: 'stand' });
+      } else {
+        let bestVeh = null;
+        let bestDist = 5.2;
+        for (const v of this.vehicles.vehicles) {
+          const d = Math.hypot(v.position.x - this.playerPos.x, v.position.z - this.playerPos.z);
+          if (d < bestDist) {
+            bestDist = d;
+            bestVeh = v;
+          }
+        }
+        if (bestVeh) {
+          this.inVehicleId = bestVeh.instanceId;
+          bestVeh.occupantIsPlayer = true;
+          this.sliding = false;
+          this.grounded = true;
+          this.ads = false;
+          this.yawRad = bestVeh.yawRad;
+          this.pitchRad = -0.05;
+          events.push({ type: 'PLAYER_MOVEMENT', action: 'crouch' });
+        }
+      }
+    }
+
     const { weapon, ammo, slotState } = this.getActiveWeaponAndAmmo();
 
     // 1. Slot switching
@@ -451,15 +621,125 @@ export class SimulationWorld {
       this.burstRemaining = 0;
     }
 
-    // 2. Stance & lean
+    // 2. Stance, Tactical Combat Slide, Jump & Lean
+    if (this.slideCooldownS > 0) this.slideCooldownS = Math.max(0, this.slideCooldownS - dt);
+
+    // Web camera forward is (-sin(yaw), 0, -cos(yaw)), right is (cos(yaw), 0, -sin(yaw))
+    const fwdX = -Math.sin(this.yawRad);
+    const fwdZ = -Math.cos(this.yawRad);
+    const rightX = Math.cos(this.yawRad);
+    const rightZ = -Math.sin(this.yawRad);
+
+    const inLen = Math.hypot(input.moveX, input.moveZ);
+    const normX = inLen > 1 ? input.moveX / inLen : input.moveX;
+    const normZ = inLen > 1 ? input.moveZ / inLen : input.moveZ;
+
+    // Auto-stand into sprint when holding Sprint + pushing forward from Crouch/Prone (unless actively sliding or exhausted)
+    if (
+      input.sprint &&
+      !input.ads &&
+      normZ > 0.35 &&
+      !this.sliding &&
+      this.grounded &&
+      this.stance !== 'stand' &&
+      !this.phys.legFracture &&
+      !this.sprintExhausted &&
+      this.phys.stamina > 12
+    ) {
+      this.stance = 'stand';
+      events.push({ type: 'PLAYER_MOVEMENT', action: 'stand' });
+    }
+
+    // Crouch / Tactical Slide trigger
     if (input.stanceCrouchPressed) {
-      this.stance = this.stance === 'crouch' ? 'stand' : 'crouch';
+      const sprintingForward =
+        this.grounded &&
+        !this.sliding &&
+        this.slideCooldownS <= 0 &&
+        this.stance === 'stand' &&
+        (input.sprint || this.speedMs >= 4.1) &&
+        normZ > 0.25 &&
+        !this.phys.legFracture &&
+        this.phys.stamina >= 10;
+
+      if (sprintingForward) {
+        // Initiate momentum-driven combat knee-slide
+        const dirX = fwdX * normZ + rightX * normX;
+        const dirZ = fwdZ * normZ + rightZ * normX;
+        const dirLen = Math.max(1e-4, Math.hypot(dirX, dirZ));
+        this.slideDirX = dirX / dirLen;
+        this.slideDirZ = dirZ / dirLen;
+        this.sliding = true;
+        this.slideDurationS = 0.68;
+        this.slideTimerS = this.slideDurationS;
+        this.slideCooldownS = 0.85;
+        this.slideSpeedMs = Math.max(6.8, this.speedMs * 1.36);
+        this.stance = 'crouch';
+        this.phys.stamina = Math.max(0, this.phys.stamina - 11);
+        events.push({ type: 'PLAYER_MOVEMENT', action: 'slide', intensity: 1.0 });
+      } else if (this.sliding) {
+        // Cancel slide into crouch
+        this.sliding = false;
+        this.slideTimerS = 0;
+        this.stance = 'crouch';
+      } else if (this.stance === 'crouch') {
+        this.stance = 'stand';
+        events.push({ type: 'PLAYER_MOVEMENT', action: 'stand' });
+      } else {
+        this.stance = 'crouch';
+        events.push({ type: 'PLAYER_MOVEMENT', action: 'crouch' });
+      }
     }
+
+    // Prone toggle (drops cleanly to prone, cancels any active slide)
     if (input.stancePronePressed) {
-      this.stance = this.stance === 'prone' ? 'stand' : 'prone';
+      if (this.sliding) {
+        this.sliding = false;
+        this.slideTimerS = 0;
+      }
+      if (this.stance === 'prone') {
+        this.stance = 'stand';
+        events.push({ type: 'PLAYER_MOVEMENT', action: 'stand' });
+      } else {
+        this.stance = 'prone';
+        events.push({ type: 'PLAYER_MOVEMENT', action: 'prone' });
+      }
     }
-    const targetEyeH = this.stance === 'prone' ? 0.36 : this.stance === 'crouch' ? 1.08 : 1.62;
-    this.eyeHeightM += (targetEyeH - this.eyeHeightM) * Math.min(1, dt * 10);
+
+    // Jump / Stance-Up trigger (Space / Gamepad A / Touch JUMP)
+    if (input.jumpPressed && this.grounded) {
+      if (this.stance === 'prone') {
+        // Rising from prone goes smoothly to stand rather than leaping straight off belly
+        this.stance = 'stand';
+        events.push({ type: 'PLAYER_MOVEMENT', action: 'stand' });
+      } else if (!this.phys.legFracture && this.phys.stamina >= 6) {
+        // Jump (also cleanly jump-cancels out of crouch or tactical slide!)
+        if (this.sliding) {
+          this.sliding = false;
+          this.slideTimerS = 0;
+        }
+        this.stance = 'stand';
+        const loadJumpMult = Math.max(0.76, 1 - Math.max(0, this.phys.loadKg - 16) * 0.011);
+        this.verticalVelMs = 4.65 * loadJumpMult;
+        this.grounded = false;
+        this.phys.stamina = Math.max(0, this.phys.stamina - 8);
+        events.push({ type: 'PLAYER_MOVEMENT', action: 'jump', intensity: loadJumpMult });
+      } else if (this.stance === 'crouch') {
+        this.stance = 'stand';
+        events.push({ type: 'PLAYER_MOVEMENT', action: 'stand' });
+      }
+    }
+
+    const targetEyeH = this.sliding
+      ? 0.72
+      : this.stance === 'prone'
+        ? 0.36
+        : this.stance === 'crouch'
+          ? 1.06
+          : 1.62;
+    this.eyeHeightM += (targetEyeH - this.eyeHeightM) * Math.min(1, dt * (this.sliding ? 15 : 10));
+    this.landingDipM *= Math.exp(-12 * dt);
+    if (Math.abs(this.landingDipM) < 0.001) this.landingDipM = 0;
     this.lean += (input.lean - this.lean) * Math.min(1, dt * 10);
 
     // 3. Look & biomechanical spring-damper recoil + weapon inertia/bob
@@ -475,7 +755,7 @@ export class SimulationWorld {
       armsRatio,
       input.yawDeltaRad,
       input.pitchDeltaRad,
-      this.speedMs,
+      this.grounded && !this.sliding ? this.speedMs : 0,
       this.phys.loadKg,
     );
     const hSnap = this.recoil.getSnapshot();
@@ -496,36 +776,109 @@ export class SimulationWorld {
       slotState.zeroIdx = Math.max(0, slotState.zeroIdx - 1);
     }
 
-    // 5. Kinematic movement + Pandolf terrain slope grade
-    const canSprint = input.sprint && !input.ads && this.stance === 'stand' && !this.phys.legFracture && this.phys.stamina > 8;
-    const baseSpeed = this.stance === 'prone' ? 1.15 : this.stance === 'crouch' ? 2.1 : canSprint ? 5.4 : 3.35;
+    // 5. Kinematic movement (Ground, Tactical Slide & Airborne Gravity) + Pandolf terrain slope grade
+    // Schmitt-trigger stamina hysteresis prevents stutter/glitching when holding Sprint continuously or in mud:
+    // once exhausted (<= 4%), operator drops smoothly to a steady jog until recovering to 45% (if still holding Shift)
+    // or 20% (after releasing Shift to catch breath).
+    if (this.phys.stamina <= 4.0) {
+      this.sprintExhausted = true;
+    } else if (this.sprintExhausted && (this.phys.stamina >= 45.0 || (!input.sprint && this.phys.stamina >= 20.0))) {
+      this.sprintExhausted = false;
+    }
+
+    const canSprint =
+      input.sprint &&
+      !input.ads &&
+      this.stance === 'stand' &&
+      !this.sliding &&
+      this.grounded &&
+      !this.phys.legFracture &&
+      !this.sprintExhausted &&
+      inLen > 0.1;
+
+    const currentSurf = this.terrain.getSurface(this.playerPos.x, this.playerPos.z);
+    const mudSpeedMult = currentSurf === 'mud' ? 0.82 : 1.0;
+    const baseSpeed = this.stance === 'prone' ? 1.15 : this.stance === 'crouch' ? 2.15 : canSprint ? 5.5 : 3.4;
     const fractureMult = this.phys.legFracture ? 0.55 : 1.0;
     const adsMult = input.ads ? 0.62 : 1.0;
     const loadMult = Math.max(0.68, 1 - Math.max(0, this.phys.loadKg - 16) * 0.012);
-    const maxSpeed = baseSpeed * fractureMult * adsMult * loadMult;
+    const maxSpeed = baseSpeed * mudSpeedMult * fractureMult * adsMult * loadMult;
 
-    const inLen = Math.hypot(input.moveX, input.moveZ);
-    const normX = inLen > 1 ? input.moveX / inLen : input.moveX;
-    const normZ = inLen > 1 ? input.moveZ / inLen : input.moveZ;
-
-    // Web camera forward is (-sin(yaw), 0, -cos(yaw)), right is (cos(yaw), 0, -sin(yaw))
-    const fwdX = -Math.sin(this.yawRad);
-    const fwdZ = -Math.cos(this.yawRad);
-    const rightX = Math.cos(this.yawRad);
-    const rightZ = -Math.sin(this.yawRad);
-
-    const worldMoveX = fwdX * normZ + rightX * normX;
-    const worldMoveZ = fwdZ * normZ + rightZ * normX;
+    const wishMoveX = fwdX * normZ + rightX * normX;
+    const wishMoveZ = fwdZ * normZ + rightZ * normX;
 
     let gradePct = 0;
-    if (Math.hypot(worldMoveX, worldMoveZ) > 0.01) {
-      gradePct = this.terrain.getSlopeGradePct(this.playerPos.x, this.playerPos.z, worldMoveX, worldMoveZ);
+    if (this.sliding) {
+      this.slideTimerS -= dt;
+      gradePct = this.terrain.getSlopeGradePct(this.playerPos.x, this.playerPos.z, this.slideDirX, this.slideDirZ);
+      // Terrain-coupled slide friction: slows faster uphill, carries momentum downhill!
+      const friction = Math.max(0.7, 2.35 + gradePct * 0.06);
+      this.slideSpeedMs = Math.max(1.6, this.slideSpeedMs * Math.exp(-friction * dt));
+      if (gradePct < -5) {
+        // Gentle downhill slide gravity assist
+        this.slideSpeedMs = Math.min(8.4, this.slideSpeedMs + Math.abs(gradePct) * 0.09 * dt);
+      }
+
+      // Slight lateral steering during combat slide
+      const steerX = rightX * normX * 1.1;
+      const steerZ = rightZ * normX * 1.1;
+      this.velX = this.slideDirX * this.slideSpeedMs + steerX;
+      this.velZ = this.slideDirZ * this.slideSpeedMs + steerZ;
+
+      if (this.slideTimerS <= 0 || this.slideSpeedMs <= 1.75) {
+        this.sliding = false;
+        this.slideTimerS = 0;
+        this.stance = 'crouch';
+      }
+    } else if (this.grounded) {
+      // Smooth kinematic acceleration/deceleration so sprint <-> jog & mud transitions never snap or jitter
+      const targetVx = wishMoveX * maxSpeed;
+      const targetVz = wishMoveZ * maxSpeed;
+      const accelRate = inLen > 0.05 ? 6.8 : 13.5;
+      const blend = 1 - Math.exp(-accelRate * dt);
+      this.velX += (targetVx - this.velX) * blend;
+      this.velZ += (targetVz - this.velZ) * blend;
+      if (Math.hypot(this.velX, this.velZ) < 0.02 && inLen <= 0.05) {
+        this.velX = 0;
+        this.velZ = 0;
+      }
+      if (Math.hypot(wishMoveX, wishMoveZ) > 0.01) {
+        gradePct = this.terrain.getSlopeGradePct(this.playerPos.x, this.playerPos.z, wishMoveX, wishMoveZ);
+      }
+    } else {
+      // Airborne momentum preservation with 35% directional air control
+      const targetVx = wishMoveX * maxSpeed;
+      const targetVz = wishMoveZ * maxSpeed;
+      const airBlend = Math.min(1, dt * 2.2);
+      this.velX += (targetVx - this.velX) * airBlend;
+      this.velZ += (targetVz - this.velZ) * airBlend;
     }
 
-    this.playerPos.x = Math.max(-140, Math.min(140, this.playerPos.x + worldMoveX * maxSpeed * dt));
-    this.playerPos.z = Math.max(-815, Math.min(35, this.playerPos.z + worldMoveZ * maxSpeed * dt));
-    this.playerPos.y = this.terrain.getHeight(this.playerPos.x, this.playerPos.z);
-    this.speedMs = Math.hypot(worldMoveX, worldMoveZ) * maxSpeed;
+    this.playerPos.x = Math.max(-140, Math.min(140, this.playerPos.x + this.velX * dt));
+    this.playerPos.z = Math.max(-815, Math.min(35, this.playerPos.z + this.velZ * dt));
+
+    const groundY = this.terrain.getHeight(this.playerPos.x, this.playerPos.z);
+    if (!this.grounded) {
+      this.verticalVelMs -= 9.81 * dt;
+      this.playerPos.y += this.verticalVelMs * dt;
+      if (this.playerPos.y <= groundY && this.verticalVelMs <= 0) {
+        const impactSpeed = Math.abs(this.verticalVelMs);
+        this.playerPos.y = groundY;
+        this.verticalVelMs = 0;
+        this.grounded = true;
+        this.landingDipM = -Math.min(0.24, impactSpeed * 0.032);
+        events.push({
+          type: 'PLAYER_MOVEMENT',
+          action: 'land',
+          intensity: Math.min(1, impactSpeed / 6.5),
+        });
+      }
+    } else {
+      this.playerPos.y = groundY;
+      this.verticalVelMs = 0;
+    }
+
+    this.speedMs = Math.hypot(this.velX, this.velZ);
 
     // 6. ADS, breath-hold & physiological sway
     this.ads = input.ads && this.reloadTimerS <= 0;
@@ -568,12 +921,12 @@ export class SimulationWorld {
       }
     }
 
-    // 9. Firing logic (SEMI / BURST / AUTO / BOLT / PUMP / SINGLE)
+    // 9. Firing logic (SEMI / BURST / AUTO / BOLT / PUMP / SINGLE) — disabled while driving
     if (this.fireCooldownS > 0) this.fireCooldownS = Math.max(0, this.fireCooldownS - dt);
     const fireMode: FireMode = weapon.modes[slotState.fireModeIdx] ?? weapon.modes[0];
 
     let shouldFire = false;
-    if (this.reloadTimerS <= 0 && this.fireCooldownS <= 0 && !this.phys.activeMed) {
+    if (!this.inVehicleId && this.reloadTimerS <= 0 && this.fireCooldownS <= 0 && !this.phys.activeMed) {
       if (fireMode === 'AUTO' && input.fireHeld) {
         shouldFire = true;
       } else if (fireMode === 'BURST') {
@@ -597,12 +950,13 @@ export class SimulationWorld {
       }
     }
 
-    // 10. Tick Physiology subsystem
+    // 10. Tick Physiology subsystem (incorporating local mud terrain factor smoothly)
+    const effectiveEta = currentSurf === 'mud' ? Math.max(this.atmo.terrainEta, 1.8) : this.atmo.terrainEta;
     this.phys.tick(
       dt,
       this.speedMs,
       gradePct,
-      this.atmo.terrainEta,
+      effectiveEta,
       canSprint,
       events,
       () => this.quals.recordArterialBleedTreated(events),
@@ -647,7 +1001,77 @@ export class SimulationWorld {
       }
     }
 
-    // 12. Tick Ballistics World Subsystem
+    // 12. Tick Open-Grid Wheeled Vehicles (100-player adaptive LOD)
+    const airRho = this.atmo.getDensityAtY(this.playerPos.y);
+    for (const veh of this.vehicles.vehicles) {
+      const isPlayerVeh = veh.instanceId === this.inVehicleId;
+      const distToPlayer = Math.hypot(veh.position.x - this.playerPos.x, veh.position.z - this.playerPos.z);
+      const ctrl = isPlayerVeh
+        ? {
+            throttle: Math.max(0, input.moveZ),
+            brake: Math.max(0, -input.moveZ),
+            steer: -input.moveX, // A (moveX=-1) => +1 left turn, D (moveX=+1) => -1 right turn
+            handbrake: input.jumpPressed || input.sprint ? 1 : 0,
+          }
+        : { throttle: 0, brake: 0, steer: 0, handbrake: 1 };
+
+      this.vehicles.stepVehicle(
+        veh,
+        ctrl,
+        dt,
+        this.terrain,
+        this.cachedWeatherSample,
+        airRho,
+        isPlayerVeh || distToPlayer < 120,
+      );
+
+      if (isPlayerVeh) {
+        // Seat player camera cleanly inside cab / driver position
+        const sinY = Math.sin(veh.yawRad);
+        const cosY = Math.cos(veh.yawRad);
+        const seatLocalX = -0.46; // left-hand driver seat
+        const seatLocalZ = -0.25;
+        this.playerPos.x = veh.position.x + cosY * seatLocalX + sinY * seatLocalZ;
+        this.playerPos.z = veh.position.z - sinY * seatLocalX + cosY * seatLocalZ;
+        this.playerPos.y = veh.position.y;
+        this.eyeHeightM = veh.spec.id === 'veh_recon_atv' ? 1.38 : 1.82;
+        this.speedMs = veh.speedMs;
+        this.grounded = true;
+        this.stance = 'crouch';
+        // Gently align look yaw with vehicle turning so driving feels natural
+        this.yawRad += veh.yawRateRadS * dt;
+      }
+    }
+
+    // 12b. Ballistic Tyre Punctures (shooting any vehicle wheel punctures it via Open-Grid Ideal Gas leak!)
+    if (this.ballistics.projectiles.length > 0 && this.vehicles.vehicles.length > 0) {
+      for (const proj of this.ballistics.projectiles) {
+        for (const veh of this.vehicles.vehicles) {
+          if (Math.hypot(proj.x - veh.position.x, proj.z - veh.position.z) > 4.2) continue;
+          const sinY = Math.sin(veh.yawRad);
+          const cosY = Math.cos(veh.yawRad);
+          for (let wi = 0; wi < 4; wi++) {
+            const w = veh.wheels[wi];
+            if (w.punctured) continue;
+            const wx = veh.position.x + cosY * w.localX + sinY * w.localZ;
+            const wz = veh.position.z - sinY * w.localX + cosY * w.localZ;
+            const wy = veh.position.y + veh.spec.tire.radiusM;
+            const d = Math.hypot(proj.x - wx, proj.y - wy, proj.z - wz);
+            if (d <= veh.spec.tire.radiusM + 0.14) {
+              this.vehicles.punctureWheel(veh.instanceId, wi, 0.42);
+              events.push({
+                type: 'TYRE_PUNCTURE',
+                vehicleId: veh.instanceId,
+                wheelId: w.id,
+                pos: { x: wx, y: wy, z: wz },
+              });
+            }
+          }
+        }
+      }
+    }
+
+    // 13. Tick Ballistics World Subsystem
     this.ballistics.tick(
       dt,
       this.playerPos,
@@ -754,11 +1178,25 @@ export class SimulationWorld {
     const recoil = UBallisticsWorldSubsystem.computeSAAMIRecoil(weapon, ammo, weapon.suppressed, false);
     const thermalDeltaC = Math.max(0, slotState.barrelTempC - (this.atmo.tempC + 45));
 
+    let nearVehicleLabel: string | null = null;
+    if (!this.inVehicleId) {
+      let bestDist = 5.2;
+      for (const v of this.vehicles.vehicles) {
+        const d = Math.hypot(v.position.x - this.playerPos.x, v.position.z - this.playerPos.z);
+        if (d < bestDist) {
+          bestDist = d;
+          nearVehicleLabel = v.spec.name;
+        }
+      }
+    }
+
     return {
       timeS: this.timeS,
       tickCount: this.tickCount,
       sector: this.sector,
       atmosphere: this.atmo.getSnapshot(),
+      weather: this.cachedWeatherSample,
+      vehicles: this.vehicles.getSnapshots(),
       player: {
         position: { ...this.playerPos },
         ue58Transform: toUE58Transform(this.playerPos, this.yawRad, this.pitchRad, this.lean * 0.12),
@@ -766,6 +1204,13 @@ export class SimulationWorld {
         pitchRad: this.pitchRad,
         eyeHeightM: this.eyeHeightM,
         stance: this.stance,
+        grounded: this.grounded,
+        verticalVelMs: this.verticalVelMs,
+        sliding: this.sliding,
+        slideProgress: this.sliding ? 1 - Math.max(0, this.slideTimerS / Math.max(0.01, this.slideDurationS)) : 0,
+        landingDipM: this.landingDipM,
+        inVehicleId: this.inVehicleId,
+        nearVehicleLabel,
         lean: this.lean,
         speedMs: this.speedMs,
         ads: this.ads,

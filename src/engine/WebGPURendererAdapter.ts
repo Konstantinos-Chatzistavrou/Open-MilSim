@@ -38,11 +38,14 @@ export async function createWebGPURenderer(
   let isWebGPU = false;
   let backendLabel = 'WEBGL2 (r187)';
 
-  // 1. Primary path: Three.js r187 WebGPURenderer
+  const hasNavigatorGpu = typeof navigator !== 'undefined' && 'gpu' in navigator;
+
+  // 1. Primary path: Three.js r187 WebGPURenderer (only attempt native WebGPU when navigator.gpu exists)
   try {
     THREE = await withTimeout(import('three/webgpu'), 5000);
     const webgpuRenderer = new THREE.WebGPURenderer({
       canvas,
+      forceWebGL: !hasNavigatorGpu,
       antialias: initialQuality !== 'LOW',
       powerPreference: 'high-performance',
     });

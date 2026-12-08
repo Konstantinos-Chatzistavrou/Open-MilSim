@@ -285,6 +285,12 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
             onTap={() => input.triggerAction('optic')}
           />
           <TouchActionBtn
+            label="VEH"
+            ariaLabel="Enter or Exit Vehicle"
+            onTap={() => input.triggerAction('interact')}
+            compact
+          />
+          <TouchActionBtn
             label="INSP"
             ariaLabel="Inspect Weapon"
             icon={<Eye className="h-3 w-3" />}
@@ -294,11 +300,17 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
 
         {/* Primary Combat Row: CRCH/PRN stack + RLD + ADS + FIRE */}
         <div className={`flex items-end gap-1.5 ${leftHanded ? 'flex-row-reverse' : 'flex-row'}`}>
-          {/* Stance Split Micro-Buttons: CRCH & PRN */}
+          {/* Stance Split Micro-Buttons: JUMP, CRCH/SLIDE & PRN */}
           <div className="flex flex-col gap-1">
             <TouchActionBtn
+              label="JUMP"
+              ariaLabel="Jump"
+              onTap={() => input.triggerAction('jump')}
+              compact
+            />
+            <TouchActionBtn
               label="CRCH"
-              ariaLabel="Crouch"
+              ariaLabel="Crouch or Tactical Slide"
               onTap={() => input.triggerAction('crouch')}
               compact
             />

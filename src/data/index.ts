@@ -5,6 +5,8 @@ import dtMedical from './DT_Medical.json';
 import dtSectors from './DT_Sectors.json';
 import dtRoles from './DT_Roles.json';
 import dtQualifications from './DT_Qualifications.json';
+import dtVehicles from './DT_Vehicles.json';
+import type { VehicleSpec } from '../core/UVehicleDynamicsSubsystem';
 import type {
   AmmoSpec,
   ArmorSpec,
@@ -25,6 +27,7 @@ export const DT_Medical = dtMedical as Record<string, MedicalItemSpec>;
 export const DT_Sectors = dtSectors as SectorSpec[];
 export const DT_Roles = dtRoles as Record<string, RoleSpec>;
 export const DT_Qualifications = dtQualifications as Record<string, QualificationSpec>;
+export const DT_Vehicles = dtVehicles as VehicleSpec[];
 
 export const UE58_DATA_TABLES: OpenMilSimDataTables = {
   schemaVersion: 'UE5.8-OpenMilSim-v1.0',

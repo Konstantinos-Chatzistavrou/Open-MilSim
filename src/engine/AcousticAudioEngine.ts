@@ -510,6 +510,15 @@ export class AcousticAudioEngine {
             }
           }
           break;
+        case 'PLAYER_MOVEMENT':
+          this.playMovementFoley(ev.action, ev.intensity ?? 1.0);
+          break;
+        case 'THUNDERCLAP':
+          this.scheduleTimer(() => this.playThunderclap(), Math.max(80, Math.round(ev.delayS * 1000)));
+          break;
+        case 'TYRE_PUNCTURE':
+          this.playTyrePunctureHiss();
+          break;
         case 'MED_START':
         case 'MED_COMPLETE':
         case 'QUALIFICATION_UNLOCKED':
@@ -1373,6 +1382,128 @@ export class AcousticAudioEngine {
     osc.connect(og).connect(dest);
     osc.start(now);
     osc.stop(now + 0.07);
+  }
+
+  private playMovementFoley(
+    action: 'jump' | 'land' | 'slide' | 'crouch' | 'prone' | 'stand',
+    intensity = 1.0,
+  ): void {
+    if (this.muted || this.settings.muted || !this.ctx || !this.foleyGain || !this.noiseBuffer) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const dest = this.foleyGain;
+    const lvl = Math.max(0.25, Math.min(1.25, intensity));
+
+    if (action === 'slide') {
+      // Tactical combat knee-slide: gritty gravel/cloth friction sweep (~0.52s)
+      const n = ctx.createBufferSource();
+      n.buffer = this.noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1450, now);
+      bp.frequency.exponentialRampToValueAtTime(420, now + 0.52);
+      bp.Q.value = 1.1;
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.01, now);
+      ng.gain.linearRampToValueAtTime(0.32 * lvl, now + 0.05);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.54);
+      n.connect(bp).connect(ng).connect(dest);
+      n.start(now);
+      n.stop(now + 0.56);
+
+      // Initial knee/gear impact thud
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(110, now);
+      osc.frequency.exponentialRampToValueAtTime(42, now + 0.09);
+      const og = ctx.createGain();
+      og.gain.setValueAtTime(0.22 * lvl, now);
+      og.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+      osc.connect(og).connect(dest);
+      osc.start(now);
+      osc.stop(now + 0.11);
+      return;
+    }
+
+    if (action === 'land') {
+      // Heavy double-boot gear touchdown thud + grit scatter
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(115, now);
+      osc.frequency.exponentialRampToValueAtTime(34, now + 0.11);
+      const og = ctx.createGain();
+      og.gain.setValueAtTime(0.36 * lvl, now);
+      og.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      osc.connect(og).connect(dest);
+      osc.start(now);
+      osc.stop(now + 0.13);
+
+      const n = ctx.createBufferSource();
+      n.buffer = this.noiseBuffer;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(950, now);
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.2 * lvl, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      n.connect(lp).connect(ng).connect(dest);
+      n.start(now);
+      n.stop(now + 0.14);
+      return;
+    }
+
+    // Jump push-off / crouch / prone / stand tactical gear rustle
+    const dur = action === 'prone' ? 0.24 : action === 'jump' ? 0.13 : 0.15;
+    const freq = action === 'prone' ? 680 : action === 'jump' ? 1180 : 920;
+    const n = ctx.createBufferSource();
+    n.buffer = this.noiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(freq, now);
+    bp.frequency.exponentialRampToValueAtTime(freq * 0.55, now + dur);
+    bp.Q.value = 1.6;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.16 * lvl, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    n.connect(bp).connect(ng).connect(dest);
+    n.start(now);
+    n.stop(now + dur + 0.02);
+  }
+
+  private playThunderclap(): void {
+    if (this.muted || this.settings.muted || !this.ctx || !this.weatherGain || !this.pinkNoiseBuffer) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.pinkNoiseBuffer;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(190, now);
+    lp.frequency.exponentialRampToValueAtTime(52, now + 2.6);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.01, now);
+    g.gain.linearRampToValueAtTime(0.68, now + 0.14);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 2.9);
+    src.connect(lp).connect(g).connect(this.weatherGain);
+    src.start(now);
+    src.stop(now + 3.0);
+  }
+
+  private playTyrePunctureHiss(): void {
+    if (this.muted || this.settings.muted || !this.ctx || !this.foleyGain || !this.noiseBuffer) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(2800, now);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.28, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 1.35);
+    src.connect(hp).connect(g).connect(this.foleyGain);
+    src.start(now);
+    src.stop(now + 1.4);
   }
 
   public dispose(): void {
