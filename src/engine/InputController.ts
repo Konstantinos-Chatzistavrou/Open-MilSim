@@ -1,12 +1,88 @@
 // ============================================================================
-// LAYER 3A: InputController (Unified Desktop PointerLock + Mobile Multi-Touch)
-// Produces clean SimInput snapshots for the fixed 60 Hz SimulationWorld.
+// LAYER 3A: InputController (Unified KBM + Gamepad + Mobile Multi-Touch)
+// Consumes UserSettings dynamically, merges Keyboard/Mouse + GamepadController
+// + Mobile Touch into deterministic SimInput snapshots, emits UI action pulses,
+// tracks active input device, and dispatches Dual-Rumble & mobile haptics.
 // ============================================================================
 
-import type { SimInput } from '../core/types';
+import type { SimEvent, SimInput } from '../core/types';
+import {
+  GamepadController,
+  applyRadialDeadzone,
+  applyResponseCurve,
+  detectGamepadFamily,
+  type GamepadFamily,
+  type GamepadSettings,
+  type GamepadTelemetry,
+} from './GamepadController';
+import {
+  DEFAULT_KEYBINDS,
+  DEFAULT_USER_SETTINGS,
+  type KeybindMap,
+  type UserSettings,
+} from './UserSettings';
+
+export {
+  GamepadController,
+  applyRadialDeadzone,
+  applyResponseCurve,
+  detectGamepadFamily,
+  type GamepadFamily,
+  type GamepadSettings,
+  type GamepadTelemetry,
+};
+
+export type ActiveInputDevice = 'kbm' | 'gamepad' | 'touch';
+
+export interface UiActionFlags {
+  inspect: boolean;
+  toggleMenu: boolean;
+  toggleArmory: boolean;
+  toggleDope: boolean;
+  toggleUE58: boolean;
+  resetTargets: boolean;
+}
+
+export interface InputDeviceStatus {
+  activeDevice: ActiveInputDevice;
+  gamepadConnected: boolean;
+  gamepadName: string | null;
+  gamepadFamily: GamepadFamily;
+}
+
+export type TriggerableAction =
+  | 'reload'
+  | 'fireMode'
+  | 'optic'
+  | 'zeroUp'
+  | 'zeroDown'
+  | 'crouch'
+  | 'prone'
+  | 'slot1'
+  | 'slot2'
+  | 'inspect';
+
+function clampAxis(v: number): number {
+  return Math.max(-1, Math.min(1, v));
+}
+
+function isEditableEventTarget(target: EventTarget | null): boolean {
+  if (!target || typeof HTMLElement === 'undefined' || !(target instanceof HTMLElement)) {
+    return false;
+  }
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+}
 
 export class InputController {
+  public readonly gamepad = new GamepadController();
+
   private keys = new Set<string>();
+  private keybinds: KeybindMap = { ...DEFAULT_KEYBINDS };
+  private adsSensitivityMult = DEFAULT_USER_SETTINGS.controls.adsSensitivityMult;
+  private invertY = DEFAULT_USER_SETTINGS.controls.invertY;
+  private vibrationEnabled = DEFAULT_USER_SETTINGS.gamepad.vibration;
+
   private mouseFireHeld = false;
   private mouseAdsHeld = false;
   private pendingYawRad = 0;
@@ -21,6 +97,14 @@ export class InputController {
   private stancePronePressed = false;
   private switchSlot: 1 | 2 | null = null;
 
+  // Auxiliary UI / animation action flags
+  private uiInspect = false;
+  private uiToggleMenu = false;
+  private uiToggleArmory = false;
+  private uiToggleDope = false;
+  private uiToggleUE58 = false;
+  private uiResetTargets = false;
+
   // Touch state
   private touchMoveX = 0;
   private touchMoveZ = 0;
@@ -30,13 +114,40 @@ export class InputController {
   private touchHoldBreath = false;
   private touchLean: -1 | 0 | 1 = 0;
 
-  public baseSensitivity = 0.0021;
+  // Active device tracking
+  private activeDevice: ActiveInputDevice = 'kbm';
+
+  public baseSensitivity = DEFAULT_USER_SETTINGS.controls.mouseSensitivity;
   public activeMagnification = 1.0;
+  public activeSlot: 1 | 2 = 1;
   public isPointerLocked = false;
   public enabled = true;
 
   private canvas: HTMLCanvasElement | null = null;
   private onPointerLockChangeCb?: (locked: boolean) => void;
+
+  public constructor(initialSettings?: UserSettings) {
+    if (initialSettings) {
+      this.applySettings(initialSettings);
+    }
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(pointer: coarse)').matches &&
+      !window.matchMedia('(pointer: fine)').matches
+    ) {
+      this.activeDevice = 'touch';
+    }
+  }
+
+  public applySettings(settings: UserSettings): void {
+    this.baseSensitivity = settings.controls.mouseSensitivity;
+    this.adsSensitivityMult = settings.controls.adsSensitivityMult;
+    this.invertY = settings.controls.invertY;
+    this.keybinds = { ...DEFAULT_KEYBINDS, ...settings.controls.keybinds };
+    this.vibrationEnabled = settings.gamepad.vibration;
+    this.gamepad.applySettings(settings.gamepad);
+  }
 
   public attach(canvas: HTMLCanvasElement, onPointerLockChange?: (locked: boolean) => void): void {
     this.canvas = canvas;
@@ -49,7 +160,9 @@ export class InputController {
     window.addEventListener('mouseup', this.handleMouseUp);
     window.addEventListener('wheel', this.handleWheel, { passive: true });
     window.addEventListener('contextmenu', this.handleContextMenu);
+    window.addEventListener('blur', this.handleWindowBlur);
     document.addEventListener('pointerlockchange', this.handlePointerLockChange);
+    this.gamepad.attach();
   }
 
   public detach(): void {
@@ -60,8 +173,12 @@ export class InputController {
     window.removeEventListener('mouseup', this.handleMouseUp);
     window.removeEventListener('wheel', this.handleWheel);
     window.removeEventListener('contextmenu', this.handleContextMenu);
+    window.removeEventListener('blur', this.handleWindowBlur);
     document.removeEventListener('pointerlockchange', this.handlePointerLockChange);
+    this.gamepad.detach();
     this.keys.clear();
+    this.mouseFireHeld = false;
+    this.mouseAdsHeld = false;
   }
 
   public requestPointerLock(): void {
@@ -72,35 +189,45 @@ export class InputController {
 
   // Mobile Touch Hooks
   public setTouchMove(mx: number, mz: number, sprint = false): void {
-    this.touchMoveX = Math.max(-1, Math.min(1, mx));
-    this.touchMoveZ = Math.max(-1, Math.min(1, mz));
+    this.touchMoveX = clampAxis(mx);
+    this.touchMoveZ = clampAxis(mz);
     this.touchSprint = sprint;
+    if (Math.abs(mx) > 0.02 || Math.abs(mz) > 0.02 || sprint) {
+      this.activeDevice = 'touch';
+    }
   }
 
   public addTouchLook(dxPx: number, dyPx: number): void {
-    const sens = (this.baseSensitivity * 1.4) / Math.max(1, Math.sqrt(this.activeMagnification));
+    const magScale = Math.max(1, Math.sqrt(this.activeMagnification));
+    const adsMult = this.touchAds ? this.adsSensitivityMult : 1.0;
+    const sens = (this.baseSensitivity * 1.4 * adsMult) / magScale;
+    const ySign = this.invertY ? 1 : -1;
     this.pendingYawRad -= dxPx * sens;
-    this.pendingPitchRad -= dyPx * sens;
+    this.pendingPitchRad += dyPx * sens * ySign;
+    if (Math.abs(dxPx) > 0.1 || Math.abs(dyPx) > 0.1) {
+      this.activeDevice = 'touch';
+    }
   }
 
   public setTouchFire(held: boolean): void {
     if (held && !this.touchFireHeld) this.fireJustPressed = true;
     this.touchFireHeld = held;
+    if (held) this.activeDevice = 'touch';
   }
 
   public toggleTouchAds(): boolean {
     this.touchAds = !this.touchAds;
+    this.activeDevice = 'touch';
     return this.touchAds;
   }
 
   public toggleTouchBreath(): boolean {
     this.touchHoldBreath = !this.touchHoldBreath;
+    this.activeDevice = 'touch';
     return this.touchHoldBreath;
   }
 
-  public triggerAction(
-    action: 'reload' | 'fireMode' | 'optic' | 'zeroUp' | 'zeroDown' | 'crouch' | 'prone' | 'slot1' | 'slot2',
-  ): void {
+  public triggerAction(action: TriggerableAction): void {
     if (action === 'reload') this.reloadPressed = true;
     else if (action === 'fireMode') this.cycleFireModePressed = true;
     else if (action === 'optic') this.cycleOpticPressed = true;
@@ -108,27 +235,36 @@ export class InputController {
     else if (action === 'zeroDown') this.zeroDownPressed = true;
     else if (action === 'crouch') this.stanceCrouchPressed = true;
     else if (action === 'prone') this.stancePronePressed = true;
-    else if (action === 'slot1') this.switchSlot = 1;
-    else if (action === 'slot2') this.switchSlot = 2;
+    else if (action === 'slot1') {
+      this.switchSlot = 1;
+      this.activeSlot = 1;
+    } else if (action === 'slot2') {
+      this.switchSlot = 2;
+      this.activeSlot = 2;
+    } else if (action === 'inspect') {
+      this.uiInspect = true;
+    }
   }
 
   public setTouchLean(lean: -1 | 0 | 1): void {
     this.touchLean = lean;
+    if (lean !== 0) this.activeDevice = 'touch';
   }
 
-  public consumeInput(): SimInput {
+  public consumeInput(dt = 1 / 60): SimInput {
+    const externalAds = this.mouseAdsHeld || this.touchAds;
+    const gp = this.gamepad.poll(dt, this.activeMagnification, this.enabled, externalAds);
+
+    if (gp.hasActivity) {
+      this.activeDevice = 'gamepad';
+    }
+
+    // Always propagate gamepad menu/DOPE toggles even when gameplay input is paused
+    if (gp.toggleMenuPressed) this.uiToggleMenu = true;
+    if (gp.toggleDopePressed) this.uiToggleDope = true;
+
     if (!this.enabled) {
-      this.pendingYawRad = 0;
-      this.pendingPitchRad = 0;
-      this.fireJustPressed = false;
-      this.reloadPressed = false;
-      this.cycleFireModePressed = false;
-      this.cycleOpticPressed = false;
-      this.zeroUpPressed = false;
-      this.zeroDownPressed = false;
-      this.stanceCrouchPressed = false;
-      this.stancePronePressed = false;
-      this.switchSlot = null;
+      this.clearOneShotGameplayFlags();
       return {
         moveX: 0,
         moveZ: 0,
@@ -151,32 +287,185 @@ export class InputController {
       };
     }
 
-    const kbX = (this.keys.has('KeyD') ? 1 : 0) - (this.keys.has('KeyA') ? 1 : 0);
-    const kbZ = (this.keys.has('KeyW') ? 1 : 0) - (this.keys.has('KeyS') ? 1 : 0);
-    const kbLean: -1 | 0 | 1 = this.keys.has('KeyE') ? 1 : this.keys.has('KeyQ') ? -1 : 0;
+    if (gp.inspectPressed) this.uiInspect = true;
+
+    const kb = this.keybinds;
+    const kbX = (this.keys.has(kb.moveRight) ? 1 : 0) - (this.keys.has(kb.moveLeft) ? 1 : 0);
+    const kbZ = (this.keys.has(kb.moveForward) ? 1 : 0) - (this.keys.has(kb.moveBackward) ? 1 : 0);
+    const kbLean: -1 | 0 | 1 = this.keys.has(kb.leanRight)
+      ? 1
+      : this.keys.has(kb.leanLeft)
+        ? -1
+        : 0;
+
+    const shiftFallback =
+      kb.sprintBreath === 'ShiftLeft' &&
+      !this.isKeyBoundElsewhere('ShiftRight', 'sprintBreath') &&
+      this.keys.has('ShiftRight');
+    const kbSprintBreath = this.keys.has(kb.sprintBreath) || shiftFallback;
+
+    let resolvedSwitchSlot: 1 | 2 | null = this.switchSlot;
+    if (resolvedSwitchSlot !== null) {
+      this.activeSlot = resolvedSwitchSlot;
+    } else if (gp.cycleSlotPressed) {
+      this.activeSlot = this.activeSlot === 1 ? 2 : 1;
+      resolvedSwitchSlot = this.activeSlot;
+    }
 
     const input: SimInput = {
-      moveX: kbX !== 0 ? kbX : this.touchMoveX,
-      moveZ: kbZ !== 0 ? kbZ : this.touchMoveZ,
-      yawDeltaRad: this.pendingYawRad,
-      pitchDeltaRad: this.pendingPitchRad,
-      sprint: this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touchSprint,
-      ads: this.mouseAdsHeld || this.touchAds,
-      holdBreath: this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touchHoldBreath,
-      fireHeld: this.mouseFireHeld || this.touchFireHeld,
-      fireJustPressed: this.fireJustPressed,
-      reloadPressed: this.reloadPressed,
-      cycleFireModePressed: this.cycleFireModePressed,
-      cycleOpticPressed: this.cycleOpticPressed,
-      zeroUpPressed: this.zeroUpPressed,
-      zeroDownPressed: this.zeroDownPressed,
-      stanceCrouchPressed: this.stanceCrouchPressed,
-      stancePronePressed: this.stancePronePressed,
-      lean: kbLean !== 0 ? kbLean : this.touchLean,
-      switchSlot: this.switchSlot,
+      moveX: clampAxis(kbX + gp.moveX + this.touchMoveX),
+      moveZ: clampAxis(kbZ + gp.moveZ + this.touchMoveZ),
+      yawDeltaRad: this.pendingYawRad + gp.yawDeltaRad,
+      pitchDeltaRad: this.pendingPitchRad + gp.pitchDeltaRad,
+      sprint: kbSprintBreath || this.touchSprint || gp.sprint,
+      ads: this.mouseAdsHeld || this.touchAds || gp.ads,
+      holdBreath: kbSprintBreath || this.touchHoldBreath || gp.holdBreath,
+      fireHeld: this.mouseFireHeld || this.touchFireHeld || gp.fireHeld,
+      fireJustPressed: this.fireJustPressed || gp.fireJustPressed,
+      reloadPressed: this.reloadPressed || gp.reloadPressed,
+      cycleFireModePressed: this.cycleFireModePressed || gp.cycleFireModePressed,
+      cycleOpticPressed: this.cycleOpticPressed || gp.cycleOpticPressed,
+      zeroUpPressed: this.zeroUpPressed || gp.zeroUpPressed,
+      zeroDownPressed: this.zeroDownPressed || gp.zeroDownPressed,
+      stanceCrouchPressed: this.stanceCrouchPressed || gp.stanceCrouchPressed,
+      stancePronePressed: this.stancePronePressed || gp.stancePronePressed,
+      lean: kbLean !== 0 ? kbLean : gp.lean !== 0 ? gp.lean : this.touchLean,
+      switchSlot: resolvedSwitchSlot,
     };
 
-    // Clear one-shot deltas
+    this.clearOneShotGameplayFlags();
+    return input;
+  }
+
+  public consumeUiActions(): UiActionFlags {
+    const actions: UiActionFlags = {
+      inspect: this.uiInspect,
+      toggleMenu: this.uiToggleMenu,
+      toggleArmory: this.uiToggleArmory,
+      toggleDope: this.uiToggleDope,
+      toggleUE58: this.uiToggleUE58,
+      resetTargets: this.uiResetTargets,
+    };
+    this.uiInspect = false;
+    this.uiToggleMenu = false;
+    this.uiToggleArmory = false;
+    this.uiToggleDope = false;
+    this.uiToggleUE58 = false;
+    this.uiResetTargets = false;
+    return actions;
+  }
+
+  public triggerHapticsForEvents(events: readonly SimEvent[], recoilEnergyJ?: number): void {
+    if (events.length === 0) return;
+
+    let bestPriority = 0;
+    let strong = 0;
+    let weak = 0;
+    let durationMs = 0;
+    let mobilePattern: number | number[] = 0;
+
+    const consider = (
+      priority: number,
+      s: number,
+      w: number,
+      durMs: number,
+      vibe: number | number[],
+    ): void => {
+      if (priority > bestPriority || (priority === bestPriority && s + w > strong + weak)) {
+        bestPriority = priority;
+        strong = s;
+        weak = w;
+        durationMs = durMs;
+        mobilePattern = vibe;
+      }
+    };
+
+    for (const ev of events) {
+      switch (ev.type) {
+        case 'EXPLOSION':
+          consider(100, 1.0, 0.85, 380, [90, 35, 110]);
+          break;
+        case 'PLAYER_TRAUMA':
+          consider(
+            90,
+            ev.penetrated ? 0.95 : 0.7,
+            0.65,
+            ev.penetrated ? 260 : 170,
+            ev.penetrated ? [65, 30, 65] : [45, 25, 35],
+          );
+          break;
+        case 'GUNSHOT': {
+          const energy = Math.max(1, Number.isFinite(recoilEnergyJ) ? recoilEnergyJ! : 14);
+          const norm = Math.min(1, Math.pow(energy / 36, 0.6));
+          const supStrong = ev.suppressed ? 0.88 : 1.0;
+          const supWeak = ev.suppressed ? 0.78 : 1.0;
+          const s = Math.min(1, (0.25 + norm * 0.75) * supStrong);
+          const w = Math.min(1, (0.2 + norm * 0.65) * supWeak);
+          const dur = Math.round(55 + norm * 75);
+          const vibeMs = Math.round(18 + norm * 32);
+          consider(80, s, w, dur, vibeMs);
+          break;
+        }
+        case 'SUPERSONIC_CRACK':
+          consider(50, 0.15, 0.55, 65, 18);
+          break;
+        case 'RELOAD_COMPLETE':
+          consider(40, 0.28, 0.42, 75, [15, 25, 22]);
+          break;
+        case 'RELOAD_START':
+          consider(30, 0.12, 0.25, 45, 12);
+          break;
+        case 'DRY_FIRE':
+          consider(25, 0.0, 0.3, 30, 10);
+          break;
+        case 'STEEL_PING':
+          consider(20, 0.08, 0.22, 50, 12);
+          break;
+        case 'MED_COMPLETE':
+          consider(15, 0.15, 0.25, 80, [18, 25, 18]);
+          break;
+        default:
+          break;
+      }
+    }
+
+    if (bestPriority === 0) return;
+
+    // Dual-rumble on connected gamepad (respects settings.gamepad.vibration)
+    this.gamepad.triggerRumble(strong, weak, durationMs);
+
+    // Mobile touch haptic pulse via Web Vibration API
+    if (
+      this.vibrationEnabled &&
+      this.activeDevice === 'touch' &&
+      typeof navigator !== 'undefined' &&
+      typeof navigator.vibrate === 'function'
+    ) {
+      try {
+        navigator.vibrate(mobilePattern);
+      } catch {
+        // Ignore restricted vibration contexts
+      }
+    }
+  }
+
+  public getDeviceStatus(): InputDeviceStatus {
+    if (!this.gamepad.connected) {
+      this.gamepad.refreshTelemetry();
+    }
+    return {
+      activeDevice: this.activeDevice,
+      gamepadConnected: this.gamepad.connected,
+      gamepadName: this.gamepad.name,
+      gamepadFamily: this.gamepad.family,
+    };
+  }
+
+  public getGamepadTelemetry(): GamepadTelemetry {
+    return this.gamepad.refreshTelemetry();
+  }
+
+  private clearOneShotGameplayFlags(): void {
     this.pendingYawRad = 0;
     this.pendingPitchRad = 0;
     this.fireJustPressed = false;
@@ -188,8 +477,14 @@ export class InputController {
     this.stanceCrouchPressed = false;
     this.stancePronePressed = false;
     this.switchSlot = null;
+  }
 
-    return input;
+  private isKeyBoundElsewhere(code: string, excludeKey: keyof KeybindMap): boolean {
+    const entries = Object.entries(this.keybinds) as Array<[keyof KeybindMap, string]>;
+    for (const [k, boundCode] of entries) {
+      if (k !== excludeKey && boundCode === code) return true;
+    }
+    return false;
   }
 
   private handlePointerLockChange = (): void => {
@@ -201,19 +496,80 @@ export class InputController {
     this.onPointerLockChangeCb?.(this.isPointerLocked);
   };
 
+  private handleWindowBlur = (): void => {
+    this.keys.clear();
+    this.mouseFireHeld = false;
+    this.mouseAdsHeld = false;
+  };
+
   private handleKeyDown = (e: KeyboardEvent): void => {
-    if (!this.enabled) return;
+    if (isEditableEventTarget(e.target)) return;
+    if (e.metaKey) return;
+    if (e.ctrlKey && e.code !== 'ControlLeft' && e.code !== 'ControlRight') return;
+
+    const kb = this.keybinds;
+
+    // Prevent browser focus cycling when Tab is bound to Armory
+    if (e.code === kb.armory && kb.armory === 'Tab') {
+      e.preventDefault();
+    }
+
     if (e.repeat) return;
+    this.activeDevice = 'kbm';
+
+    // UI toggles work even while modals/menus are open
+    if (e.code === 'Escape') {
+      this.uiToggleMenu = true;
+      return;
+    }
+    if (e.code === kb.armory) {
+      this.uiToggleArmory = true;
+      return;
+    }
+    if (e.code === kb.dope) {
+      this.uiToggleDope = true;
+      return;
+    }
+    if (e.code === kb.ue58) {
+      this.uiToggleUE58 = true;
+      return;
+    }
+
+    if (!this.enabled) return;
+
     this.keys.add(e.code);
-    if (e.code === 'KeyR') this.reloadPressed = true;
-    else if (e.code === 'KeyB') this.cycleFireModePressed = true;
-    else if (e.code === 'KeyV') this.cycleOpticPressed = true;
-    else if (e.code === 'PageUp' || e.code === 'BracketRight') this.zeroUpPressed = true;
-    else if (e.code === 'PageDown' || e.code === 'BracketLeft') this.zeroDownPressed = true;
-    else if (e.code === 'KeyC') this.stanceCrouchPressed = true;
-    else if (e.code === 'KeyZ') this.stancePronePressed = true;
-    else if (e.code === 'Digit1') this.switchSlot = 1;
-    else if (e.code === 'Digit2') this.switchSlot = 2;
+
+    if (e.code === kb.reload) {
+      this.reloadPressed = true;
+    } else if (e.code === kb.cycleFireMode) {
+      this.cycleFireModePressed = true;
+    } else if (e.code === kb.cycleOptic) {
+      this.cycleOpticPressed = true;
+    } else if (
+      e.code === kb.zeroUp ||
+      (e.code === 'PageUp' && kb.zeroUp === 'BracketRight' && !this.isKeyBoundElsewhere('PageUp', 'zeroUp'))
+    ) {
+      this.zeroUpPressed = true;
+    } else if (
+      e.code === kb.zeroDown ||
+      (e.code === 'PageDown' && kb.zeroDown === 'BracketLeft' && !this.isKeyBoundElsewhere('PageDown', 'zeroDown'))
+    ) {
+      this.zeroDownPressed = true;
+    } else if (e.code === kb.crouch) {
+      this.stanceCrouchPressed = true;
+    } else if (e.code === kb.prone) {
+      this.stancePronePressed = true;
+    } else if (e.code === kb.slot1) {
+      this.switchSlot = 1;
+      this.activeSlot = 1;
+    } else if (e.code === kb.slot2) {
+      this.switchSlot = 2;
+      this.activeSlot = 2;
+    } else if (e.code === kb.inspect) {
+      this.uiInspect = true;
+    } else if (e.code === kb.resetTargets) {
+      this.uiResetTargets = true;
+    }
   };
 
   private handleKeyUp = (e: KeyboardEvent): void => {
@@ -222,14 +578,21 @@ export class InputController {
 
   private handleMouseMove = (e: MouseEvent): void => {
     if (!this.enabled || !this.isPointerLocked) return;
+    if (Math.abs(e.movementX) + Math.abs(e.movementY) >= 2) {
+      this.activeDevice = 'kbm';
+    }
     const magScale = Math.max(1, this.activeMagnification * 0.72);
-    const sens = this.baseSensitivity / magScale;
+    const adsActive = this.mouseAdsHeld || this.touchAds;
+    const adsMult = adsActive ? this.adsSensitivityMult : 1.0;
+    const sens = (this.baseSensitivity * adsMult) / magScale;
+    const ySign = this.invertY ? 1 : -1;
     this.pendingYawRad -= e.movementX * sens;
-    this.pendingPitchRad -= e.movementY * sens;
+    this.pendingPitchRad += e.movementY * sens * ySign;
   };
 
   private handleMouseDown = (e: MouseEvent): void => {
     if (!this.enabled || !this.isPointerLocked) return;
+    this.activeDevice = 'kbm';
     if (e.button === 0) {
       this.mouseFireHeld = true;
       this.fireJustPressed = true;
@@ -245,6 +608,7 @@ export class InputController {
 
   private handleWheel = (e: WheelEvent): void => {
     if (!this.enabled || !this.isPointerLocked) return;
+    this.activeDevice = 'kbm';
     if (e.deltaY < 0) this.zeroUpPressed = true;
     else if (e.deltaY > 0) this.zeroDownPressed = true;
   };

@@ -1,14 +1,28 @@
 // ============================================================================
 // LAYER 3A: ProvingGroundScene (Three.js r187 WebGPU/WebGL2 View Adapter)
 // Strictly READ-ONLY consumer of SimSnapshot & SimEvent[].
-// Builds terrain, 25m-800m firing range markers, wind flag, 5-zone anatomical
-// dummies, reactive steel plates/gongs, procedural weapon viewmodels, tracers,
-// and impact/explosion effects.
+// Integrates PBRTextureFactory, ModelAssetLoader (GLTFLoader + Sketchfab
+// registry), and WeaponAnimationController (5-stage reloads, bolt/pump cycling,
+// inspect, sprint low-ready, equip & stance transitions), plus atmospheric sky
+// dome, live weather particles, menu orbit camera, pooled bullet scorch decals,
+// and muzzle smoke puffs.
 // ============================================================================
 
 import type { SimEvent, SimSnapshot } from '../core/types';
 import { UWorldTerrainMath } from '../core/UWorldTerrainMath';
+import { ModelAssetLoader } from './ModelAssetLoader';
+import { PBRTextureFactory, type PBRSurfacePreset } from './PBRTextureFactory';
+import { WeaponAnimationController, type WeaponFoleyCue } from './WeaponAnimationController';
 import type { GraphicsQuality } from './WebGPURendererAdapter';
+
+export { ModelAssetLoader } from './ModelAssetLoader';
+export { PBRTextureFactory } from './PBRTextureFactory';
+export { WeaponAnimationController, type WeaponFoleyCue } from './WeaponAnimationController';
+
+export interface ProvingGroundSyncOptions {
+  baseFovDeg?: number;
+  weatherParticles?: boolean;
+}
 
 interface TransientEffect {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -16,6 +30,10 @@ interface TransientEffect {
   ageS: number;
   maxAgeS: number;
   expandRate: number;
+  vx?: number;
+  vy?: number;
+  vz?: number;
+  baseOpacity?: number;
 }
 
 interface TargetVisual {
@@ -30,6 +48,22 @@ interface TargetVisual {
   baseColorHex: number;
 }
 
+interface ImpactDecalEntry {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  mesh: any;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  parent: any;
+}
+
+interface RestTransform {
+  x: number;
+  y: number;
+  z: number;
+  rx: number;
+  ry: number;
+  rz: number;
+}
+
 export class ProvingGroundScene {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private THREE: any;
@@ -39,13 +73,51 @@ export class ProvingGroundScene {
   public camera: any;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private weaponRoot: any;
+
+  // Subsystems
+  public readonly pbrFactory: PBRTextureFactory;
+  public readonly modelLoader: ModelAssetLoader;
+  public readonly weaponAnim: WeaponAnimationController;
+
+  // Animated weapon sub-parts & rest transforms
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private boltMesh: any = null;
-  private boltRestZ = 0;
+  private boltRest: RestTransform = { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private magazineMesh: any = null;
+  private magRest: RestTransform = { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private pumpMesh: any = null;
+  private pumpRest: RestTransform = { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private topCoverMesh: any = null;
+  private topCoverRest: RestTransform = { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private muzzleFlashMesh: any = null;
+  private muzzleLocalZ = -0.65;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private muzzleLight: any;
+
+  // World & atmospheric visuals
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private skyDomeMesh: any = null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private windFlagPivot: any = null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private windFlagCloth: any = null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private weatherPoints: any = null;
+  private weatherPositions: Float32Array | null = null;
+  private weatherSeeds: Float32Array | null = null;
+  private weatherCount = 0;
+  public weatherParticlesEnabled = true;
+
+  // Cinematic Menu Orbit Camera
+  private menuCameraActive = false;
+  private menuOrbitAngle = 0.35;
+  private firingLineBaseY = 0;
+
+  // Ejected brass casings
   private shellParticles: Array<{
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     mesh: any;
@@ -54,16 +126,23 @@ export class ProvingGroundScene {
     vz: number;
     ageS: number;
   }> = [];
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private windFlagPivot: any;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private windFlagCloth: any;
 
+  // Targets, tracers, effects, and pooled impact scorch decals (max 32)
   private targetVisuals = new Map<string, TargetVisual>();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private tracerPool: any[] = [];
   private effects: TransientEffect[] = [];
+  private impactDecals: ImpactDecalEntry[] = [];
+  private readonly maxImpactDecals = 32;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private decalGeo: any;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private decalMatSteel: any;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private decalMatBody: any;
+
   private currentWeaponMeshKey = '';
+  private weaponLoadGeneration = 0;
   private muzzleFlashTimerS = 0;
   private currentSectorId = '';
 
@@ -71,8 +150,12 @@ export class ProvingGroundScene {
   constructor(THREE: any, snapshot: SimSnapshot, quality: GraphicsQuality = 'MEDIUM') {
     this.THREE = THREE;
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(68, 16 / 9, 0.06, 1100);
+    this.camera = new THREE.PerspectiveCamera(70, 16 / 9, 0.05, 1300);
     this.scene.add(this.camera);
+
+    this.pbrFactory = new PBRTextureFactory(THREE);
+    this.modelLoader = new ModelAssetLoader(THREE);
+    this.weaponAnim = new WeaponAnimationController();
 
     this.weaponRoot = new THREE.Group();
     this.camera.add(this.weaponRoot);
@@ -81,7 +164,54 @@ export class ProvingGroundScene {
     this.muzzleLight.position.set(0.18, -0.1, -0.85);
     this.camera.add(this.muzzleLight);
 
+    this.decalGeo = new THREE.SphereGeometry(0.024, 8, 6);
+    this.decalMatSteel = new THREE.MeshStandardMaterial({
+      color: 0x16191f,
+      roughness: 0.72,
+      metalness: 0.55,
+    });
+    this.decalMatBody = new THREE.MeshStandardMaterial({
+      color: 0x2b0f12,
+      roughness: 0.88,
+      metalness: 0.05,
+    });
+
     this.rebuildWorld(snapshot, quality);
+  }
+
+  public setMenuCameraMode(active: boolean): void {
+    this.menuCameraActive = active;
+    if (this.weaponRoot) {
+      this.weaponRoot.visible = !active;
+    }
+  }
+
+  public isMenuCameraMode(): boolean {
+    return this.menuCameraActive;
+  }
+
+  public setWeatherParticlesEnabled(enabled: boolean): void {
+    this.weatherParticlesEnabled = enabled;
+    if (this.weatherPoints) {
+      this.weatherPoints.visible = enabled;
+    }
+  }
+
+  public triggerWeaponInspect(): void {
+    if (!this.menuCameraActive) {
+      this.weaponAnim.triggerInspect();
+    }
+  }
+
+  public clearImpactDecals(): void {
+    for (const d of this.impactDecals) {
+      d.parent?.remove(d.mesh);
+    }
+    this.impactDecals = [];
+  }
+
+  public getAssetRegistryStats() {
+    return this.modelLoader.getRegistryStats();
   }
 
   public rebuildWorld(snapshot: SimSnapshot, quality: GraphicsQuality): void {
@@ -89,6 +219,7 @@ export class ProvingGroundScene {
     this.currentSectorId = snapshot.sector.id;
 
     // Clear previous world objects except camera
+    this.clearImpactDecals();
     for (let i = this.scene.children.length - 1; i >= 0; i--) {
       const child = this.scene.children[i];
       if (child !== this.camera) {
@@ -98,15 +229,27 @@ export class ProvingGroundScene {
     this.targetVisuals.clear();
     this.tracerPool = [];
     this.effects = [];
+    this.skyDomeMesh = null;
+    this.weatherPoints = null;
+    this.weatherPositions = null;
+    this.weatherSeeds = null;
 
     this.scene.background = new THREE.Color(snapshot.sector.skyHex);
     this.scene.fog = new THREE.FogExp2(snapshot.sector.fogHex, snapshot.sector.fogDensity);
 
+    // 0. Procedural Atmospheric Sky Dome
+    this.buildSkyDome(snapshot);
+
     // Lighting
-    const hemi = new THREE.HemisphereLight(0xdce8f8, 0x323b2c, 0.95);
+    const isBoreal = snapshot.sector.id === 'boreal_bog';
+    const hemi = new THREE.HemisphereLight(
+      isBoreal ? 0xc4d8e6 : 0xe2eefc,
+      isBoreal ? 0x263136 : 0x35402e,
+      isBoreal ? 0.9 : 1.02,
+    );
     this.scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(0xfff2d6, 1.75);
+    const sun = new THREE.DirectionalLight(isBoreal ? 0xdbeafe : 0xfff2d6, isBoreal ? 1.45 : 1.85);
     sun.position.set(140, 210, 120);
     if (quality === 'HIGH') {
       sun.castShadow = true;
@@ -118,7 +261,13 @@ export class ProvingGroundScene {
     }
     this.scene.add(sun);
 
+    // Subtle cool rim fill from opposite horizon for crisp weapon/steel PBR highlights
+    const fillLight = new THREE.DirectionalLight(0x9cb8d9, 0.35);
+    fillLight.position.set(-110, 75, -90);
+    this.scene.add(fillLight);
+
     const terrainMath = new UWorldTerrainMath(snapshot.sector.seed);
+    this.firingLineBaseY = terrainMath.getHeight(0, 4);
 
     // 1. Procedural Terrain covering proving ground (420m wide x 960m deep)
     const segX = quality === 'LOW' ? 56 : 84;
@@ -137,10 +286,10 @@ export class ProvingGroundScene {
       posAttr.setY(i, y);
       const surf = terrainMath.getSurface(x, z);
       if (surf === 'range_pad') tmpCol.setHex(0x6d7072);
-      else if (surf === 'road') tmpCol.setHex(0x5a5244);
+      else if (surf === 'road') tmpCol.setHex(isBoreal ? 0x4c5358 : 0x5a5244);
       else if (surf === 'rock') tmpCol.setHex(0x5c6368);
-      else if (surf === 'mud') tmpCol.setHex(0x3a372b);
-      else tmpCol.setHex(0x3a4d32);
+      else if (surf === 'mud') tmpCol.setHex(isBoreal ? 0x454d52 : 0x3a372b);
+      else tmpCol.setHex(isBoreal ? 0x5a6b6c : 0x3a4d32);
       colors[i * 3] = tmpCol.r;
       colors[i * 3 + 1] = tmpCol.g;
       colors[i * 3 + 2] = tmpCol.b;
@@ -148,12 +297,16 @@ export class ProvingGroundScene {
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geo.computeVertexNormals();
 
-    const terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, metalness: 0.02 });
+    const terrainMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.94,
+      metalness: 0.02,
+    });
     const terrainMesh = new THREE.Mesh(geo, terrainMat);
     terrainMesh.receiveShadow = true;
     this.scene.add(terrainMesh);
 
-    // 2. Firing Line Shelter & Shooting Benches (z = +4)
+    // 2. Concrete Firing Line Pad, Gravel Range Apron, Shelter & Shooting Benches (z = +4)
     this.buildFiringLineShelter(terrainMath);
 
     // 3. Distance Marker Boards (25m to 800m) along lane edges
@@ -167,14 +320,17 @@ export class ProvingGroundScene {
     this.buildWindFlag(15, -46, terrainMath);
 
     // 5. Instanced Valley Trees (kept outside firing lane x in [-26, 26])
-    this.buildValleyTrees(terrainMath, quality);
+    this.buildValleyTrees(terrainMath, quality, isBoreal);
 
-    // 6. Proving Ground Targets (5-zone anatomical dummies & reactive steel)
+    // 6. Proving Ground Targets (5-zone anatomical dummies & PBR AR500 reactive steel)
     for (const t of snapshot.targets) {
       this.createTargetVisual(t);
     }
 
-    // 7. Tracer Pool (up to 48 simultaneous projectiles)
+    // 7. Live Weather Particle System (snow / alpine mist / valley pollen)
+    this.buildWeatherParticles(snapshot.sector.id, quality);
+
+    // 8. Tracer Pool (up to 48 simultaneous projectiles)
     const tracerGeo = new THREE.CylinderGeometry(0.018, 0.018, 1.0, 5);
     tracerGeo.rotateX(Math.PI / 2);
     for (let i = 0; i < 48; i++) {
@@ -185,20 +341,146 @@ export class ProvingGroundScene {
       this.tracerPool.push(mesh);
     }
 
-    // 8. Weapon Viewmodel
+    // 9. Weapon Viewmodel
     this.currentWeaponMeshKey = '';
     this.syncWeaponModel(snapshot);
+  }
+
+  private buildSkyDome(snapshot: SimSnapshot): void {
+    const THREE = this.THREE;
+    const skyTex = this.pbrFactory.createSkyDomeTexture(
+      snapshot.sector.skyHex,
+      snapshot.sector.fogHex,
+      snapshot.sector.id,
+    );
+    const skyGeo = new THREE.SphereGeometry(980, 32, 18);
+    const skyMat = skyTex
+      ? new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false, depthWrite: false })
+      : new THREE.MeshBasicMaterial({ color: snapshot.sector.skyHex, side: THREE.BackSide, fog: false, depthWrite: false });
+    this.skyDomeMesh = new THREE.Mesh(skyGeo, skyMat);
+    this.skyDomeMesh.renderOrder = -10;
+    this.scene.add(this.skyDomeMesh);
+  }
+
+  private buildWeatherParticles(sectorId: string, quality: GraphicsQuality): void {
+    const THREE = this.THREE;
+    const count = quality === 'LOW' ? 240 : quality === 'MEDIUM' ? 520 : 880;
+    this.weatherCount = count;
+    const positions = new Float32Array(count * 3);
+    const seeds = new Float32Array(count * 3);
+
+    for (let i = 0; i < count; i++) {
+      positions[i * 3] = (Math.random() - 0.5) * 56;
+      positions[i * 3 + 1] = Math.random() * 18;
+      positions[i * 3 + 2] = (Math.random() - 0.5) * 56;
+      seeds[i * 3] = Math.random() * Math.PI * 2;
+      seeds[i * 3 + 1] = 0.65 + Math.random() * 0.7;
+      seeds[i * 3 + 2] = (Math.random() - 0.5) * 0.8;
+    }
+
+    this.weatherPositions = positions;
+    this.weatherSeeds = seeds;
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+
+    const isSnow = sectorId === 'boreal_bog';
+    const isAlpine = sectorId === 'alpine_ridge';
+
+    const mat = new THREE.PointsMaterial({
+      color: isSnow ? 0xf1f5f9 : isAlpine ? 0xcbd5e1 : 0xefe3c2,
+      size: isSnow ? 0.14 : isAlpine ? 0.095 : 0.065,
+      transparent: true,
+      opacity: isSnow ? 0.82 : isAlpine ? 0.52 : 0.42,
+      depthWrite: false,
+      sizeAttenuation: true,
+    });
+
+    this.weatherPoints = new THREE.Points(geo, mat);
+    this.weatherPoints.frustumCulled = false;
+    this.weatherPoints.visible = this.weatherParticlesEnabled;
+    this.scene.add(this.weatherPoints);
+  }
+
+  private updateWeatherParticles(snapshot: SimSnapshot, dt: number): void {
+    if (!this.weatherPoints || !this.weatherPositions || !this.weatherSeeds) return;
+    this.weatherPoints.visible = this.weatherParticlesEnabled;
+    if (!this.weatherParticlesEnabled) return;
+
+    const isSnow = snapshot.sector.id === 'boreal_bog';
+    const isAlpine = snapshot.sector.id === 'alpine_ridge';
+    const windRad = (snapshot.atmosphere.windAzDeg * Math.PI) / 180;
+    const windSpeed = snapshot.atmosphere.windMs;
+    const windScale = isSnow ? 0.78 : isAlpine ? 0.65 : 0.35;
+    const windVx = Math.sin(windRad) * windSpeed * windScale;
+    const windVz = -Math.cos(windRad) * windSpeed * windScale;
+    const fallSpeed = isSnow ? 2.4 : isAlpine ? 0.65 : 0.28;
+
+    const cx = this.camera.position.x;
+    const cy = this.camera.position.y;
+    const cz = this.camera.position.z;
+    const halfSpan = 28;
+    const span = halfSpan * 2;
+    const minY = cy - 4;
+    const maxY = cy + 15;
+    const spanY = maxY - minY;
+    const t = snapshot.timeS;
+
+    const pos = this.weatherPositions;
+    const seeds = this.weatherSeeds;
+    for (let i = 0; i < this.weatherCount; i++) {
+      const i3 = i * 3;
+      const phase = seeds[i3];
+      const rate = seeds[i3 + 1];
+      const drift = seeds[i3 + 2];
+
+      let x = pos[i3] + (windVx * rate + Math.sin(t * 1.4 + phase) * 0.45) * dt;
+      let y = pos[i3 + 1] - (fallSpeed * rate + Math.cos(t * 0.9 + phase) * 0.12) * dt;
+      let z = pos[i3 + 2] + (windVz * rate + Math.cos(t * 1.1 + phase) * 0.35 + drift * 0.2) * dt;
+
+      // Seamless torus wrap around active camera
+      if (x < cx - halfSpan) x += span;
+      else if (x > cx + halfSpan) x -= span;
+      if (z < cz - halfSpan) z += span;
+      else if (z > cz + halfSpan) z -= span;
+      if (y < minY) y += spanY;
+      else if (y > maxY) y -= spanY;
+
+      pos[i3] = x;
+      pos[i3 + 1] = y;
+      pos[i3 + 2] = z;
+    }
+
+    const posAttr = this.weatherPoints.geometry.attributes.position;
+    if (posAttr) posAttr.needsUpdate = true;
   }
 
   private buildFiringLineShelter(terrainMath: UWorldTerrainMath): void {
     const THREE = this.THREE;
     const baseY = terrainMath.getHeight(0, 4);
-    const woodMat = new THREE.MeshStandardMaterial({ color: 0x5c4a38, roughness: 0.9 });
-    const steelMat = new THREE.MeshStandardMaterial({ color: 0x3b4148, roughness: 0.6, metalness: 0.5 });
+    const woodMat = this.pbrFactory.createMaterial('walnut_wood', { repeatX: 2, repeatY: 1 });
+    const steelMat = this.pbrFactory.createMaterial('gunmetal_anodized', { repeatX: 2, repeatY: 2 });
+    const concreteMat = this.pbrFactory.createMaterial('concrete_pad', { repeatX: 6, repeatY: 2 });
+    const gravelMat = this.pbrFactory.createMaterial('gravel_corridor', { repeatX: 5, repeatY: 16 });
+
+    // Poured concrete firing-line pad
+    const concretePad = new THREE.Mesh(new THREE.BoxGeometry(30, 0.18, 9.5), concreteMat);
+    concretePad.position.set(0, baseY + 0.04, 4.8);
+    concretePad.receiveShadow = true;
+    this.scene.add(concretePad);
+
+    // Compacted gravel range corridor apron (0m..120m foreground detail)
+    const gravelStrip = new THREE.Mesh(new THREE.PlaneGeometry(34, 115), gravelMat);
+    gravelStrip.rotation.x = -Math.PI / 2;
+    gravelStrip.position.set(0, baseY + 0.06, -58);
+    gravelStrip.receiveShadow = true;
+    this.scene.add(gravelStrip);
 
     // Overhead canopy roof
     const roof = new THREE.Mesh(new THREE.BoxGeometry(28, 0.22, 6.5), steelMat);
     roof.position.set(0, baseY + 3.45, 5.5);
+    roof.castShadow = true;
+    roof.receiveShadow = true;
     this.scene.add(roof);
 
     // Support pillars
@@ -206,15 +488,24 @@ export class ProvingGroundScene {
       for (const pz of [2.6, 8.2]) {
         const post = new THREE.Mesh(new THREE.BoxGeometry(0.22, 3.5, 0.22), steelMat);
         post.position.set(px, baseY + 1.75, pz);
+        post.castShadow = true;
         this.scene.add(post);
       }
     }
 
-    // Shooting benches along firing line
+    // Shooting benches along firing line with steel legs
     for (const bx of [-8, -2.5, 2.5, 8]) {
       const bench = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.12, 0.9), woodMat);
       bench.position.set(bx, baseY + 0.86, 2.2);
+      bench.castShadow = true;
+      bench.receiveShadow = true;
       this.scene.add(bench);
+
+      for (const lx of [-0.68, 0.68]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.82, 0.72), steelMat);
+        leg.position.set(bx + lx, baseY + 0.42, 2.2);
+        this.scene.add(leg);
+      }
     }
   }
 
@@ -260,7 +551,7 @@ export class ProvingGroundScene {
     const y = terrainMath.getHeight(x, z);
     const pole = new THREE.Mesh(
       new THREE.CylinderGeometry(0.05, 0.07, 4.8, 6),
-      new THREE.MeshStandardMaterial({ color: 0xd1d5db, metalness: 0.4, roughness: 0.5 }),
+      this.pbrFactory.createMaterial('blued_steel', { color: 0xd1d5db }),
     );
     pole.position.set(x, y + 2.4, z);
     this.scene.add(pole);
@@ -276,7 +567,7 @@ export class ProvingGroundScene {
     this.scene.add(this.windFlagPivot);
   }
 
-  private buildValleyTrees(terrainMath: UWorldTerrainMath, quality: GraphicsQuality): void {
+  private buildValleyTrees(terrainMath: UWorldTerrainMath, quality: GraphicsQuality, isBoreal: boolean): void {
     const THREE = this.THREE;
     const treeCount = quality === 'LOW' ? 140 : 280;
     const trunks = new THREE.InstancedMesh(
@@ -286,7 +577,7 @@ export class ProvingGroundScene {
     );
     const crowns = new THREE.InstancedMesh(
       new THREE.ConeGeometry(2.3, 7.2, 6),
-      new THREE.MeshStandardMaterial({ color: 0x243b29, roughness: 0.92 }),
+      new THREE.MeshStandardMaterial({ color: isBoreal ? 0x2c423f : 0x243b29, roughness: 0.92 }),
       treeCount,
     );
 
@@ -326,8 +617,8 @@ export class ProvingGroundScene {
     let hitMat: any;
 
     if (t.kind === 'steel_gong') {
-      // A-Frame stand + hanging circular AR500 steel gong
-      const frameMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7 });
+      // A-Frame stand + hanging weathered AR500 circular steel gong
+      const frameMat = this.pbrFactory.createMaterial('gunmetal_anodized', { color: 0x475569 });
       const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.9, 6), frameMat);
       legL.position.set(-0.55, 0.9, 0);
       legL.rotation.z = -0.22;
@@ -339,33 +630,48 @@ export class ProvingGroundScene {
       bar.position.set(0, 1.78, 0);
       group.add(legL, legR, bar);
 
-      baseColorHex = 0xf59e0b;
-      hitMat = new THREE.MeshStandardMaterial({ color: baseColorHex, roughness: 0.35, metalness: 0.75 });
-      const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.04, 16), hitMat);
+      // Unique material instance per target so hit flash stays isolated
+      baseColorHex = 0xffffff;
+      const gongTex = this.pbrFactory.getTextureSet('ar500_steel_gong');
+      hitMat = new THREE.MeshStandardMaterial({
+        color: baseColorHex,
+        map: gongTex?.map ?? null,
+        bumpMap: gongTex?.bumpMap ?? null,
+        bumpScale: gongTex?.bumpScale ?? 0.02,
+        roughnessMap: gongTex?.roughnessMap ?? null,
+        roughness: 0.42,
+        metalness: 0.76,
+      });
+      const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.04, 20), hitMat);
       disc.rotation.x = Math.PI / 2;
       disc.position.set(0, 1.25, 0);
+      disc.castShadow = true;
       pivot.add(disc);
     } else if (t.kind === 'steel_ipsc') {
       const stand = new THREE.Mesh(
         new THREE.BoxGeometry(0.14, 0.75, 0.14),
-        new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 }),
+        this.pbrFactory.createMaterial('gunmetal_anodized', { color: 0x475569 }),
       );
       stand.position.set(0, 0.37, 0);
       group.add(stand);
 
-      baseColorHex = 0xf1f5f9;
-      hitMat = new THREE.MeshStandardMaterial({ color: baseColorHex, roughness: 0.4, metalness: 0.6 });
+      baseColorHex = 0xffffff;
+      const ipscTex = this.pbrFactory.getTextureSet('ar500_steel_ipsc');
+      hitMat = new THREE.MeshStandardMaterial({
+        color: baseColorHex,
+        map: ipscTex?.map ?? null,
+        bumpMap: ipscTex?.bumpMap ?? null,
+        bumpScale: ipscTex?.bumpScale ?? 0.02,
+        roughnessMap: ipscTex?.roughnessMap ?? null,
+        roughness: 0.45,
+        metalness: 0.68,
+      });
       const plate = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.78, 0.04), hitMat);
       plate.position.set(0, 1.12, 0);
+      plate.castShadow = true;
       const headTab = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.20, 0.04), hitMat);
       headTab.position.set(0, 1.56, 0);
-      // Center A-zone painted target box
-      const aZone = new THREE.Mesh(
-        new THREE.BoxGeometry(0.16, 0.28, 0.05),
-        new THREE.MeshBasicMaterial({ color: 0xef4444 }),
-      );
-      aZone.position.set(0, 1.18, 0.01);
-      pivot.add(plate, headTab, aZone);
+      pivot.add(plate, headTab);
     } else {
       // Full 5-Zone Anatomical Ballistic Dummy (Head, Thorax+Plate, Abdomen, Left/Right Arms, Left/Right Legs)
       baseColorHex = 0xcbd5e1;
@@ -379,6 +685,7 @@ export class ProvingGroundScene {
 
       const thorax = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.38, 0.24), thoraxMat);
       thorax.position.set(0, 1.30, 0);
+      thorax.castShadow = true;
 
       const abdomen = new THREE.Mesh(new THREE.BoxGeometry(0.33, 0.28, 0.20), hitMat);
       abdomen.position.set(0, 0.98, 0);
@@ -400,204 +707,520 @@ export class ProvingGroundScene {
     this.targetVisuals.set(t.id, { group, pivot, kind: t.kind, flashTimerS: 0, hitMat, baseColorHex });
   }
 
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private captureRestTransform(obj: any): RestTransform {
+    return {
+      x: obj.position.x,
+      y: obj.position.y,
+      z: obj.position.z,
+      rx: obj.rotation.x,
+      ry: obj.rotation.y,
+      rz: obj.rotation.z,
+    };
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private createOpticLensMaterial(tintHex: number): any {
+    const THREE = this.THREE;
+    if (THREE.MeshPhysicalMaterial) {
+      return new THREE.MeshPhysicalMaterial({
+        color: tintHex,
+        roughness: 0.06,
+        metalness: 0.12,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.04,
+        reflectivity: 0.95,
+        transparent: true,
+        opacity: 0.56,
+      });
+    }
+    return new THREE.MeshStandardMaterial({
+      color: tintHex,
+      roughness: 0.08,
+      metalness: 0.65,
+      transparent: true,
+      opacity: 0.58,
+    });
+  }
+
   private syncWeaponModel(snapshot: SimSnapshot): void {
     const wpn = snapshot.weapon.weapon;
     const key = `${wpn.id}|${wpn.suppressed}`;
     if (key === this.currentWeaponMeshKey) return;
     this.currentWeaponMeshKey = key;
+    const loadGen = ++this.weaponLoadGeneration;
 
+    // 1. Immediately mount ultra-detailed PBR procedural weapon so there is zero pop-in
+    this.buildProceduralWeaponRig(snapshot);
+
+    // 2. Asynchronously check for local Sketchfab photorealistic /models/<weaponId>.glb
+    this.modelLoader
+      .tryLoadWeaponModel(wpn)
+      .then((loadedRig) => {
+        if (!loadedRig || loadGen !== this.weaponLoadGeneration) return;
+        const THREE = this.THREE;
+        // Preserve muzzle flash star when swapping to GLB rig
+        const flashMesh = this.muzzleFlashMesh;
+        while (this.weaponRoot.children.length > 0) {
+          this.weaponRoot.remove(this.weaponRoot.children[0]);
+        }
+        this.weaponRoot.add(loadedRig.root);
+        if (flashMesh) {
+          this.weaponRoot.add(flashMesh);
+        }
+
+        this.magazineMesh = loadedRig.magazineMesh;
+        this.boltMesh = loadedRig.boltMesh;
+        this.pumpMesh = loadedRig.pumpMesh;
+        this.topCoverMesh = loadedRig.topCoverMesh;
+
+        if (this.magazineMesh) this.magRest = this.captureRestTransform(this.magazineMesh);
+        if (this.boltMesh) this.boltRest = this.captureRestTransform(this.boltMesh);
+        if (this.pumpMesh) this.pumpRest = this.captureRestTransform(this.pumpMesh);
+        if (this.topCoverMesh) this.topCoverRest = this.captureRestTransform(this.topCoverMesh);
+        // Ensure matrices update smoothly on WebGPU/WebGL2
+        if (THREE && loadedRig.root.updateMatrixWorld) {
+          loadedRig.root.updateMatrixWorld(true);
+        }
+      })
+      .catch(() => {
+        // Fallback already active
+      });
+  }
+
+  private buildProceduralWeaponRig(snapshot: SimSnapshot): void {
+    const wpn = snapshot.weapon.weapon;
     const THREE = this.THREE;
+
     while (this.weaponRoot.children.length > 0) {
       this.weaponRoot.remove(this.weaponRoot.children[0]);
     }
     this.boltMesh = null;
+    this.magazineMesh = null;
+    this.pumpMesh = null;
+    this.topCoverMesh = null;
     this.muzzleFlashMesh = null;
 
-    const bodyCol = wpn.meshStyle.includes('tan')
-      ? 0x8d795d
+    // Select PBR surface presets from weapon meshStyle
+    const bodyPreset: PBRSurfacePreset = wpn.meshStyle.includes('tan')
+      ? 'cerakote_fde'
       : wpn.meshStyle.includes('olive') || wpn.meshStyle.includes('od')
-        ? 0x415239
-        : wpn.meshStyle.includes('wood')
-          ? 0x623d22
-          : 0x202730;
-    const furnitureCol = wpn.meshStyle.includes('wood')
-      ? 0x6d4224
+        ? 'cerakote_od'
+        : 'gunmetal_anodized';
+    const furniturePreset: PBRSurfacePreset = wpn.meshStyle.includes('wood')
+      ? 'walnut_wood'
       : wpn.meshStyle.includes('tan')
-        ? 0x76644c
-        : 0x181d23;
+        ? 'cerakote_fde'
+        : wpn.meshStyle.includes('olive') || wpn.meshStyle.includes('od')
+          ? 'cerakote_od'
+          : 'stippled_polymer';
 
-    const steelMat = new THREE.MeshStandardMaterial({ color: 0x15191e, roughness: 0.32, metalness: 0.82 });
-    const railMat = new THREE.MeshStandardMaterial({ color: 0x262d36, roughness: 0.42, metalness: 0.65 });
-    const bodyMat = new THREE.MeshStandardMaterial({ color: bodyCol, roughness: 0.56, metalness: 0.34 });
-    const gripMat = new THREE.MeshStandardMaterial({ color: furnitureCol, roughness: 0.82, metalness: 0.1 });
-    const brassMat = new THREE.MeshStandardMaterial({ color: 0xd4a942, roughness: 0.3, metalness: 0.85 });
+    const steelMat = this.pbrFactory.createMaterial('blued_steel', { repeatX: 1, repeatY: 2 });
+    const railMat = this.pbrFactory.createMaterial('rail_grooves', { repeatX: 1, repeatY: 4 });
+    const bodyMat = this.pbrFactory.createMaterial(bodyPreset, { repeatX: 1, repeatY: 1 });
+    const gripMat = this.pbrFactory.createMaterial(furniturePreset, { repeatX: 2, repeatY: 2 });
+    const polyMat = this.pbrFactory.createMaterial('stippled_polymer', { repeatX: 2, repeatY: 2 });
+    const brassMat = this.pbrFactory.createMaterial('brass_casing');
 
     const isPistol = wpn.weaponClass === 'PISTOL';
     const isLauncher = wpn.weaponClass === 'LAUNCHER';
     const isSniper = wpn.weaponClass === 'SNIPER' || wpn.weaponClass === 'DMR';
+    const isBoltAction = wpn.modes.includes('BOLT') || (wpn.weaponClass === 'SNIPER' && wpn.rpm < 55);
     const isLmg = wpn.weaponClass === 'LMG';
+    const isShotgun = wpn.weaponClass === 'SHOTGUN';
+    const isPumpShotgun = isShotgun && wpn.modes.includes('PUMP');
     const isBullpup = wpn.meshStyle.includes('bullpup');
+    const isBreakLauncher = isLauncher && wpn.meshStyle.includes('break');
 
-    const recLen = isPistol ? 0.21 : isLauncher ? 0.84 : isSniper ? 0.50 : 0.38;
-    const recW = isLauncher ? 0.105 : isLmg ? 0.086 : isPistol ? 0.032 : 0.056;
-    const recH = isLauncher ? 0.105 : isPistol ? 0.048 : 0.078;
+    const recLen = isPistol ? 0.21 : isLauncher ? (isBreakLauncher ? 0.34 : 0.84) : isSniper ? 0.50 : 0.39;
+    const recW = isLauncher ? 0.092 : isLmg ? 0.088 : isPistol ? 0.032 : 0.056;
+    const recH = isLauncher ? 0.092 : isPistol ? 0.044 : 0.078;
 
-    // Upper & lower receiver
+    // 1. Upper & Lower Receiver
     const receiver = new THREE.Mesh(new THREE.BoxGeometry(recW, recH, recLen), bodyMat);
+    receiver.castShadow = true;
     this.weaponRoot.add(receiver);
 
-    // Top Picatinny Rail
-    if (!isPistol && !isLauncher) {
-      const topRail = new THREE.Mesh(new THREE.BoxGeometry(recW * 0.55, 0.012, recLen * 1.15), railMat);
+    // 2. Top Picatinny Rail / LMG Hinged Feed-Cover
+    if (isLmg) {
+      // Hinged feed cover pivoted at rear of receiver so it lifts cleanly during LMG reload
+      const coverPivot = new THREE.Group();
+      coverPivot.position.set(0, recH * 0.5, recLen * 0.42);
+      const coverPlate = new THREE.Mesh(new THREE.BoxGeometry(recW * 0.94, 0.022, recLen * 0.88), bodyMat);
+      coverPlate.position.set(0, 0.011, -recLen * 0.44);
+      const coverRail = new THREE.Mesh(new THREE.BoxGeometry(recW * 0.52, 0.011, recLen * 0.72), railMat);
+      coverRail.position.set(0, 0.026, -recLen * 0.42);
+      coverPivot.add(coverPlate, coverRail);
+      this.weaponRoot.add(coverPivot);
+      this.topCoverMesh = coverPivot;
+      this.topCoverRest = this.captureRestTransform(coverPivot);
+    } else if (!isPistol && !isLauncher) {
+      const topRail = new THREE.Mesh(new THREE.BoxGeometry(recW * 0.54, 0.012, recLen * 1.18), railMat);
       topRail.position.set(0, recH * 0.5 + 0.006, -0.04);
       this.weaponRoot.add(topRail);
     }
 
-    // Handguard / Forend
+    // 3. Handguard / Forend (or sliding Pump Forend on pump shotguns)
     const barrelLen = Math.min(0.68, Math.max(0.13, wpn.barrelMm / 1000));
-    if (!isPistol && !isLauncher) {
-      const hgLen = Math.min(barrelLen * 0.68, 0.32);
-      const handguard = new THREE.Mesh(new THREE.BoxGeometry(recW * 0.92, recH * 0.78, hgLen), gripMat);
-      handguard.position.set(0, 0.004, -(recLen * 0.5 + hgLen * 0.45));
+    if (isPumpShotgun) {
+      const pumpGroup = new THREE.Group();
+      const pumpBody = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.21, 10), gripMat);
+      pumpBody.rotation.x = Math.PI / 2;
+      pumpGroup.add(pumpBody);
+      // Grip ribs on forend
+      for (let r = -3; r <= 3; r++) {
+        const rib = new THREE.Mesh(new THREE.CylinderGeometry(0.0275, 0.0275, 0.011, 10), polyMat);
+        rib.rotation.x = Math.PI / 2;
+        rib.position.z = r * 0.026;
+        pumpGroup.add(rib);
+      }
+      pumpGroup.position.set(0, -0.014, -(recLen * 0.5 + 0.19));
+      this.weaponRoot.add(pumpGroup);
+      this.pumpMesh = pumpGroup;
+      this.pumpRest = this.captureRestTransform(pumpGroup);
+    } else if (!isPistol && !isLauncher) {
+      const hgLen = Math.min(barrelLen * 0.68, 0.34);
+      const handguard = new THREE.Mesh(new THREE.BoxGeometry(recW * 0.90, recH * 0.76, hgLen), gripMat);
+      handguard.position.set(0, 0.004, -(recLen * 0.5 + hgLen * 0.46));
       this.weaponRoot.add(handguard);
+
+      // Side M-LOK / tactical rail strips
+      const sideRailL = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.016, hgLen * 0.72), railMat);
+      sideRailL.position.set(-recW * 0.48, 0.004, -(recLen * 0.5 + hgLen * 0.46));
+      const sideRailR = sideRailL.clone();
+      sideRailR.position.x = recW * 0.48;
+      this.weaponRoot.add(sideRailL, sideRailR);
     }
 
-    // Buttstock & Cheek Weld (non-pistol)
+    // 4. Buttstock & Cheek Weld (non-pistol)
     if (!isPistol) {
-      const stockLen = isBullpup ? 0.14 : 0.24;
-      const stock = new THREE.Mesh(new THREE.BoxGeometry(recW * 0.78, recH * 0.95, stockLen), gripMat);
-      stock.position.set(0, -0.012, recLen * 0.5 + stockLen * 0.45);
-      this.weaponRoot.add(stock);
+      const stockLen = isBullpup ? 0.14 : 0.25;
+      const stock = new THREE.Mesh(new THREE.BoxGeometry(recW * 0.78, recH * 0.96, stockLen), gripMat);
+      stock.position.set(0, -0.014, recLen * 0.5 + stockLen * 0.44);
+      const buttpad = new THREE.Mesh(new THREE.BoxGeometry(recW * 0.80, recH * 1.05, 0.022), polyMat);
+      buttpad.position.set(0, -0.016, recLen * 0.5 + stockLen * 0.92);
+      this.weaponRoot.add(stock, buttpad);
     }
 
-    // Pistol Grip
-    const grip = new THREE.Mesh(new THREE.BoxGeometry(recW * 0.68, 0.11, 0.042), gripMat);
-    grip.position.set(0, -recH * 0.85, isPistol ? 0.05 : isBullpup ? -0.02 : 0.11);
+    // 5. Pistol Grip & Trigger Guard
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(recW * 0.68, 0.115, 0.044), isPistol ? polyMat : gripMat);
+    grip.position.set(0, -recH * 0.88, isPistol ? 0.052 : isBullpup ? -0.02 : 0.11);
     grip.rotation.x = 0.24;
     this.weaponRoot.add(grip);
 
-    // Reciprocating Bolt Carrier / Pistol Slide (animates rearward on every shot!)
-    const boltW = isPistol ? recW * 1.04 : 0.016;
-    const boltH = isPistol ? recH * 0.62 : 0.024;
-    const boltL = isPistol ? recLen * 0.96 : 0.09;
-    this.boltMesh = new THREE.Mesh(new THREE.BoxGeometry(boltW, boltH, boltL), isPistol ? steelMat : brassMat);
-    this.boltRestZ = isPistol ? 0.0 : -0.02;
-    this.boltMesh.position.set(isPistol ? 0 : recW * 0.45, isPistol ? 0.012 : 0.012, this.boltRestZ);
-    this.weaponRoot.add(this.boltMesh);
-
-    // Barrel + Muzzle Device / Suppressor
-    const barrelRad = isLauncher ? 0.044 : isSniper ? 0.016 : 0.012;
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(barrelRad, barrelRad * 1.12, barrelLen, 10), steelMat);
-    barrel.rotation.x = Math.PI / 2;
-    barrel.position.set(0, 0.018, -(recLen * 0.5 + barrelLen * 0.5 - 0.03));
-    this.weaponRoot.add(barrel);
-
-    const muzzleZ = -(recLen * 0.5 + barrelLen - 0.02);
-    if (wpn.suppressed) {
-      const can = new THREE.Mesh(new THREE.CylinderGeometry(0.023, 0.023, 0.19, 12), railMat);
-      can.rotation.x = Math.PI / 2;
-      can.position.set(0, 0.018, muzzleZ - 0.09);
-      this.weaponRoot.add(can);
-    } else if (!isPistol && !isLauncher) {
-      const brake = new THREE.Mesh(new THREE.CylinderGeometry(barrelRad * 1.45, barrelRad * 1.35, 0.055, 8), railMat);
-      brake.rotation.x = Math.PI / 2;
-      brake.position.set(0, 0.018, muzzleZ - 0.02);
-      this.weaponRoot.add(brake);
+    // 6. Reciprocating Bolt Carrier / Sniper Lift-Bolt Handle / Pistol Slide
+    const boltGroup = new THREE.Group();
+    if (isPistol) {
+      const slide = new THREE.Mesh(new THREE.BoxGeometry(recW * 1.06, recH * 0.64, recLen * 0.98), steelMat);
+      boltGroup.add(slide);
+      // Front & rear tritium iron sights on slide
+      const rearSight = new THREE.Mesh(new THREE.BoxGeometry(recW * 0.75, 0.009, 0.012), polyMat);
+      rearSight.position.set(0, recH * 0.36, recLen * 0.42);
+      const frontSight = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.009, 0.012), new THREE.MeshBasicMaterial({ color: 0x22c55e }));
+      frontSight.position.set(0, recH * 0.36, -recLen * 0.44);
+      boltGroup.add(rearSight, frontSight);
+      boltGroup.position.set(0, 0.013, 0.0);
+    } else if (isBoltAction) {
+      const boltCyl = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.12, 10), steelMat);
+      boltCyl.rotation.x = Math.PI / 2;
+      const handleStem = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.048, 8), steelMat);
+      handleStem.rotation.z = -Math.PI * 0.42;
+      handleStem.position.set(0.026, -0.008, 0.028);
+      const handleKnob = new THREE.Mesh(new THREE.SphereGeometry(0.010, 10, 8), polyMat);
+      handleKnob.position.set(0.048, -0.016, 0.028);
+      boltGroup.add(boltCyl, handleStem, handleKnob);
+      boltGroup.position.set(recW * 0.34, 0.014, 0.02);
+    } else if (!isLauncher) {
+      const carrier = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.023, 0.092), brassMat);
+      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.009, 0.016), steelMat);
+      handle.position.set(0.014, 0.003, -0.022);
+      boltGroup.add(carrier, handle);
+      boltGroup.position.set(recW * 0.46, 0.013, -0.02);
+    }
+    if (boltGroup.children.length > 0) {
+      this.weaponRoot.add(boltGroup);
+      this.boltMesh = boltGroup;
+      this.boltRest = this.captureRestTransform(boltGroup);
     }
 
-    // Muzzle Flash Star Mesh
-    const flashGeo = new THREE.OctahedronGeometry(wpn.suppressed ? 0.028 : 0.075, 0);
-    const flashMat = new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.9 });
+    // 7. Barrel + Underbarrel Tube / Muzzle Device / Suppressor
+    const barrelRad = isLauncher ? 0.040 : isShotgun ? 0.016 : isSniper ? 0.015 : 0.012;
+    const muzzleZ = -(recLen * 0.5 + barrelLen - 0.02);
+    this.muzzleLocalZ = muzzleZ - (wpn.suppressed ? 0.2 : 0.06);
+
+    if (isBreakLauncher) {
+      // Hinged break-action 40mm barrel assembly (pivots down during reload!)
+      const barrelPivot = new THREE.Group();
+      barrelPivot.position.set(0, 0.016, -recLen * 0.45);
+      const tube = new THREE.Mesh(new THREE.CylinderGeometry(barrelRad, barrelRad * 1.06, barrelLen, 14), steelMat);
+      tube.rotation.x = Math.PI / 2;
+      tube.position.set(0, 0, -barrelLen * 0.5);
+      const forend = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.048, barrelLen * 0.58), gripMat);
+      forend.position.set(0, -0.032, -barrelLen * 0.38);
+      barrelPivot.add(tube, forend);
+      this.weaponRoot.add(barrelPivot);
+      this.topCoverMesh = barrelPivot;
+      this.topCoverRest = this.captureRestTransform(barrelPivot);
+    } else {
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(barrelRad, barrelRad * 1.12, barrelLen, 12), steelMat);
+      barrel.rotation.x = Math.PI / 2;
+      barrel.position.set(0, 0.018, -(recLen * 0.5 + barrelLen * 0.5 - 0.03));
+      this.weaponRoot.add(barrel);
+
+      // Underbarrel tubular magazine for shotguns
+      if (isShotgun && !wpn.meshStyle.includes('box')) {
+        const magTube = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, barrelLen * 0.85, 10), steelMat);
+        magTube.rotation.x = Math.PI / 2;
+        magTube.position.set(0, -0.014, -(recLen * 0.5 + barrelLen * 0.42 - 0.02));
+        this.weaponRoot.add(magTube);
+      }
+
+      if (wpn.suppressed) {
+        const can = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.195, 14), steelMat);
+        can.rotation.x = Math.PI / 2;
+        can.position.set(0, 0.018, muzzleZ - 0.095);
+        this.weaponRoot.add(can);
+      } else if (!isPistol && !isLauncher) {
+        const brake = new THREE.Mesh(new THREE.CylinderGeometry(barrelRad * 1.48, barrelRad * 1.32, 0.058, 10), railMat);
+        brake.rotation.x = Math.PI / 2;
+        brake.position.set(0, 0.018, muzzleZ - 0.022);
+        this.weaponRoot.add(brake);
+      }
+    }
+
+    // 8. Muzzle Flash Star Mesh
+    const flashGeo = new THREE.OctahedronGeometry(wpn.suppressed ? 0.026 : 0.078, 0);
+    const flashMat = new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.92 });
     this.muzzleFlashMesh = new THREE.Mesh(flashGeo, flashMat);
-    this.muzzleFlashMesh.position.set(0, 0.018, muzzleZ - (wpn.suppressed ? 0.2 : 0.07));
+    this.muzzleFlashMesh.position.set(0, 0.018, this.muzzleLocalZ);
     this.muzzleFlashMesh.visible = false;
     this.weaponRoot.add(this.muzzleFlashMesh);
 
-    // Magazine / Belt Box
-    if (!isPistol && !isLauncher) {
-      const mag = new THREE.Mesh(
-        new THREE.BoxGeometry(isLmg ? 0.13 : 0.032, isLmg ? 0.14 : 0.17, isLmg ? 0.12 : 0.072),
-        railMat,
-      );
-      mag.position.set(0, -0.105, isBullpup ? 0.11 : -0.055);
-      if (wpn.meshStyle.includes('east')) mag.rotation.x = -0.18;
-      this.weaponRoot.add(mag);
+    // 9. Detachable Animated Magazine / Belt Box / Pistol Mag / Launcher Shell
+    const magGroup = new THREE.Group();
+    if (isPistol) {
+      const pMag = new THREE.Mesh(new THREE.BoxGeometry(recW * 0.56, 0.11, 0.032), steelMat);
+      const basePlate = new THREE.Mesh(new THREE.BoxGeometry(recW * 0.72, 0.014, 0.042), polyMat);
+      basePlate.position.set(0, -0.056, 0.004);
+      magGroup.add(pMag, basePlate);
+      magGroup.position.set(0, -recH * 0.92, 0.054);
+      magGroup.rotation.x = 0.24;
+    } else if (isLauncher) {
+      if (isBreakLauncher) {
+        const shell = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.020, 0.095, 10), brassMat);
+        shell.rotation.x = Math.PI / 2;
+        magGroup.add(shell);
+        magGroup.position.set(0, 0.016, -recLen * 0.52);
+      } else {
+        const warhead = new THREE.Mesh(new THREE.ConeGeometry(0.046, 0.24, 12), this.pbrFactory.createMaterial('cerakote_od'));
+        warhead.rotation.x = -Math.PI / 2;
+        magGroup.add(warhead);
+        magGroup.position.set(0, 0.018, -(recLen * 0.5 + barrelLen * 0.55));
+      }
+    } else if (!isShotgun || wpn.meshStyle.includes('box')) {
+      const magW = isLmg ? 0.13 : 0.032;
+      const magH = isLmg ? 0.145 : wpn.weaponClass === 'SNIPER' ? 0.11 : 0.175;
+      const magD = isLmg ? 0.125 : 0.072;
+      const magBody = new THREE.Mesh(new THREE.BoxGeometry(magW, magH, magD), isLmg ? gripMat : polyMat);
+      magGroup.add(magBody);
+      if (isLmg) {
+        // Visible brass cartridge belt links draped toward feed tray
+        const belt = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.095, 0.055), brassMat);
+        belt.position.set(0.028, 0.085, 0);
+        belt.rotation.z = -0.35;
+        magGroup.add(belt);
+      }
+      magGroup.position.set(0, -0.105, isBullpup ? 0.11 : -0.055);
+      if (wpn.meshStyle.includes('east')) magGroup.rotation.x = -0.18;
+    }
+    if (magGroup.children.length > 0) {
+      this.weaponRoot.add(magGroup);
+      this.magazineMesh = magGroup;
+      this.magRest = this.captureRestTransform(magGroup);
     }
 
-    // Optic Assembly (Magnified Scope w/ Rings & Objective Bell OR Holographic/Reflex Sight)
+    // 10. Optic Assembly with Physical Coated Lens Glass
+    const scopeLensMat = this.createOpticLensMaterial(0x1e6091);
+    const holoLensMat = this.createOpticLensMaterial(0x10b981);
+
     if (wpn.optics.some((o) => o.isScope)) {
-      const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.019, 0.26, 12), steelMat);
+      const opticY = recH * 0.5 + 0.046;
+      const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.019, 0.26, 14), steelMat);
       tube.rotation.x = Math.PI / 2;
-      tube.position.set(0, recH * 0.5 + 0.044, -0.02);
-      const bell = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.021, 0.07, 12), steelMat);
+      tube.position.set(0, opticY, -0.02);
+
+      const bell = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.020, 0.072, 14), steelMat);
       bell.rotation.x = Math.PI / 2;
-      bell.position.set(0, recH * 0.5 + 0.044, -0.17);
+      bell.position.set(0, opticY, -0.175);
+
+      // Physical coated front objective & rear ocular lenses
+      const objLens = new THREE.Mesh(new THREE.CircleGeometry(0.025, 16), scopeLensMat);
+      objLens.position.set(0, opticY, -0.212);
+      objLens.rotation.y = Math.PI;
+      const ocLens = new THREE.Mesh(new THREE.CircleGeometry(0.0175, 16), scopeLensMat);
+      ocLens.position.set(0, opticY, 0.112);
+
+      // Elevation & windage turrets
+      const elevTurret = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.020, 10), railMat);
+      elevTurret.position.set(0, opticY + 0.024, -0.02);
+      const windTurret = new THREE.Mesh(new THREE.CylinderGeometry(0.010, 0.010, 0.018, 10), railMat);
+      windTurret.rotation.z = Math.PI / 2;
+      windTurret.position.set(0.024, opticY, -0.02);
+
       const ringF = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.036, 0.022), railMat);
-      ringF.position.set(0, recH * 0.5 + 0.024, -0.09);
+      ringF.position.set(0, recH * 0.5 + 0.025, -0.09);
       const ringR = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.036, 0.022), railMat);
-      ringR.position.set(0, recH * 0.5 + 0.024, 0.05);
-      this.weaponRoot.add(tube, bell, ringF, ringR);
-    } else if (!isLauncher) {
-      const holoHood = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.032, 0.055), railMat);
-      holoHood.position.set(0, recH * 0.5 + 0.026, -0.02);
-      this.weaponRoot.add(holoHood);
+      ringR.position.set(0, recH * 0.5 + 0.025, 0.05);
+      this.weaponRoot.add(tube, bell, objLens, ocLens, elevTurret, windTurret, ringF, ringR);
+    } else if (!isLauncher && !isPistol) {
+      const holoY = recH * 0.5 + 0.028;
+      const holoBase = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.012, 0.062), railMat);
+      holoBase.position.set(0, recH * 0.5 + 0.011, -0.02);
+      const sideL = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.032, 0.050), bodyMat);
+      sideL.position.set(-0.017, holoY + 0.004, -0.02);
+      const sideR = sideL.clone();
+      sideR.position.x = 0.017;
+      const hoodTop = new THREE.Mesh(new THREE.BoxGeometry(0.039, 0.005, 0.050), bodyMat);
+      hoodTop.position.set(0, holoY + 0.021, -0.02);
+      const holoGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.028, 0.025), holoLensMat);
+      holoGlass.position.set(0, holoY + 0.004, -0.028);
+      this.weaponRoot.add(holoBase, sideL, sideR, hoodTop, holoGlass);
     }
   }
 
-  public sync(snapshot: SimSnapshot, events: readonly SimEvent[], dt: number, quality: GraphicsQuality): void {
-    const THREE = this.THREE;
-
+  public sync(
+    snapshot: SimSnapshot,
+    events: readonly SimEvent[],
+    dt: number,
+    quality: GraphicsQuality,
+    options?: ProvingGroundSyncOptions,
+  ): WeaponFoleyCue[] {
     if (snapshot.sector.id !== this.currentSectorId) {
       this.rebuildWorld(snapshot, quality);
     }
     this.syncWeaponModel(snapshot);
 
-    // 1. Sync Camera transform using Arma-4-tier decoupled camera recoil vs weapon sight alignment
-    const p = snapshot.player;
-    const h = p.handling;
-    const leanX = Math.cos(p.yawRad) * (p.lean * 0.28);
-    const leanZ = -Math.sin(p.yawRad) * (p.lean * 0.28);
-    this.camera.position.set(
-      p.position.x + leanX,
-      p.position.y + p.eyeHeightM + h.bobOffsetY * 0.45,
-      p.position.z + leanZ,
-    );
-
-    const effYaw = p.yawRad + h.cameraYawRad + (p.ads ? p.swayOffsetX : 0);
-    const effPitch = p.pitchRad + h.cameraPitchRad + (p.ads ? p.swayOffsetY : 0);
-    this.camera.rotation.order = 'YXZ';
-    this.camera.rotation.y = effYaw;
-    this.camera.rotation.x = effPitch;
-    this.camera.rotation.z = -p.lean * 0.12 + h.weaponRollRad * 0.18;
-
-    const optic = snapshot.weapon.weapon.optics[snapshot.weapon.opticIndex] ?? snapshot.weapon.weapon.optics[0];
-    const targetFov = p.ads ? optic.fovDeg : 68;
-    this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 14);
-    this.camera.updateProjectionMatrix();
-
-    // Hide 3D viewmodel when looking through full magnified scope overlay
-    const scopedOverlay = p.ads && optic.isScope;
-    this.weaponRoot.visible = !scopedOverlay;
-
-    // Weapon receives full linear Z shoulder pushback, decoupled muzzle climb, turn inertia, and stride bob
-    const targetVmX = (p.ads ? 0.0 : 0.20) + h.bobOffsetX + h.inertiaYawRad * 0.32;
-    const targetVmY = (snapshot.weapon.reloading ? -0.34 : p.ads ? -0.105 : -0.185) - h.bobOffsetY + h.inertiaPitchRad * 0.22;
-    const targetVmZ = (p.ads ? -0.33 : -0.43) + h.weaponKickBackM;
-    this.weaponRoot.position.x += (targetVmX - this.weaponRoot.position.x) * Math.min(1, dt * 18);
-    this.weaponRoot.position.y += (targetVmY - this.weaponRoot.position.y) * Math.min(1, dt * 18);
-    this.weaponRoot.position.z += (targetVmZ - this.weaponRoot.position.z) * Math.min(1, dt * 24);
-
-    // Decoupled weapon pitch/yaw/roll (barrel visibly snaps ahead of head/camera pitch!)
-    const sightLagPitch = h.weaponPitchRad - h.cameraPitchRad;
-    const sightLagYaw = h.weaponYawRad - h.cameraYawRad;
-    this.weaponRoot.rotation.x = sightLagPitch * 1.85 + h.inertiaPitchRad * 0.9 - (snapshot.weapon.reloading ? 0.38 : 0);
-    this.weaponRoot.rotation.y = sightLagYaw * 1.45 + h.inertiaYawRad * 1.1;
-    this.weaponRoot.rotation.z = h.weaponRollRad * 0.85 - h.inertiaYawRad * 0.6;
-
-    // Reciprocating bolt / pistol slide animation
-    if (this.boltMesh) {
-      this.boltMesh.position.z = this.boltRestZ + h.boltCyclePos * 0.065;
+    if (options?.weatherParticles !== undefined) {
+      this.weatherParticlesEnabled = options.weatherParticles;
     }
+
+    const baseFov = options?.baseFovDeg ?? 68;
+    const emittedCues: WeaponFoleyCue[] = [];
+
+    // 1. Camera Transform (Cinematic Menu Orbit vs Active First-Person Operator)
+    if (this.menuCameraActive) {
+      this.menuOrbitAngle += dt * 0.11;
+      const r = 18.5 + Math.sin(this.menuOrbitAngle * 0.6) * 3.5;
+      const camX = Math.sin(this.menuOrbitAngle) * r;
+      const camZ = 6.0 + Math.cos(this.menuOrbitAngle) * (r * 0.58);
+      const camY = this.firingLineBaseY + 4.4 + Math.sin(this.menuOrbitAngle * 1.1) * 1.15;
+
+      this.camera.position.set(camX, camY, camZ);
+      this.camera.lookAt(0, this.firingLineBaseY + 1.8, -58);
+      this.camera.fov += (54 - this.camera.fov) * Math.min(1, dt * 4);
+      this.camera.updateProjectionMatrix();
+      this.weaponRoot.visible = false;
+    } else {
+      const p = snapshot.player;
+      const h = p.handling;
+      const leanX = Math.cos(p.yawRad) * (p.lean * 0.28);
+      const leanZ = -Math.sin(p.yawRad) * (p.lean * 0.28);
+      this.camera.position.set(
+        p.position.x + leanX,
+        p.position.y + p.eyeHeightM + h.bobOffsetY * 0.45,
+        p.position.z + leanZ,
+      );
+
+      const effYaw = p.yawRad + h.cameraYawRad + (p.ads ? p.swayOffsetX : 0);
+      const effPitch = p.pitchRad + h.cameraPitchRad + (p.ads ? p.swayOffsetY : 0);
+      this.camera.rotation.order = 'YXZ';
+      this.camera.rotation.y = effYaw;
+      this.camera.rotation.x = effPitch;
+      this.camera.rotation.z = -p.lean * 0.12 + h.weaponRollRad * 0.18;
+
+      const optic = snapshot.weapon.weapon.optics[snapshot.weapon.opticIndex] ?? snapshot.weapon.weapon.optics[0];
+      const targetFov = p.ads ? optic.fovDeg : baseFov;
+      this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 14);
+      this.camera.updateProjectionMatrix();
+
+      // Hide 3D viewmodel when looking through full magnified scope overlay
+      const scopedOverlay = p.ads && optic.isScope;
+      this.weaponRoot.visible = !scopedOverlay;
+
+      // Multi-stage weapon animation controller
+      const animRes = this.weaponAnim.update(snapshot, events, dt);
+      if (animRes.cues.length > 0) {
+        emittedCues.push(...animRes.cues);
+      }
+      const pose = animRes.pose;
+
+      // Weapon receives full linear Z shoulder pushback, decoupled muzzle climb, turn inertia, stride bob, AND multi-stage animation offsets
+      const targetVmX = (p.ads ? 0.0 : 0.20) + h.bobOffsetX + h.inertiaYawRad * 0.32 + pose.posOffset.x;
+      const targetVmY = (p.ads ? -0.105 : -0.185) - h.bobOffsetY + h.inertiaPitchRad * 0.22 + pose.posOffset.y;
+      const targetVmZ = (p.ads ? -0.33 : -0.43) + h.weaponKickBackM + pose.posOffset.z;
+
+      this.weaponRoot.position.x += (targetVmX - this.weaponRoot.position.x) * Math.min(1, dt * 20);
+      this.weaponRoot.position.y += (targetVmY - this.weaponRoot.position.y) * Math.min(1, dt * 20);
+      this.weaponRoot.position.z += (targetVmZ - this.weaponRoot.position.z) * Math.min(1, dt * 26);
+
+      // Decoupled weapon pitch/yaw/roll + multi-stage animation rotation
+      const sightLagPitch = h.weaponPitchRad - h.cameraPitchRad;
+      const sightLagYaw = h.weaponYawRad - h.cameraYawRad;
+      this.weaponRoot.rotation.x = sightLagPitch * 1.85 + h.inertiaPitchRad * 0.9 + pose.rotOffset.x;
+      this.weaponRoot.rotation.y = sightLagYaw * 1.45 + h.inertiaYawRad * 1.1 + pose.rotOffset.y;
+      this.weaponRoot.rotation.z = h.weaponRollRad * 0.85 - h.inertiaYawRad * 0.6 + pose.rotOffset.z;
+
+      // Apply sub-part keyframed animations (bolt/slide, magazine, shotgun pump, LMG cover/break barrel)
+      if (this.boltMesh) {
+        this.boltMesh.position.set(
+          this.boltRest.x + pose.boltOffset.x,
+          this.boltRest.y + pose.boltOffset.y,
+          this.boltRest.z + h.boltCyclePos * 0.065 + pose.boltOffset.z,
+        );
+        this.boltMesh.rotation.set(
+          this.boltRest.rx + pose.boltRot.x,
+          this.boltRest.ry + pose.boltRot.y,
+          this.boltRest.rz + pose.boltRot.z,
+        );
+      }
+
+      if (this.magazineMesh) {
+        this.magazineMesh.position.set(
+          this.magRest.x + pose.magOffset.x,
+          this.magRest.y + pose.magOffset.y,
+          this.magRest.z + pose.magOffset.z,
+        );
+        this.magazineMesh.rotation.set(
+          this.magRest.rx + pose.magRot.x,
+          this.magRest.ry + pose.magRot.y,
+          this.magRest.rz + pose.magRot.z,
+        );
+      }
+
+      if (this.pumpMesh) {
+        this.pumpMesh.position.set(
+          this.pumpRest.x + pose.pumpOffset.x,
+          this.pumpRest.y + pose.pumpOffset.y,
+          this.pumpRest.z + pose.pumpOffset.z,
+        );
+      }
+
+      if (this.topCoverMesh) {
+        this.topCoverMesh.rotation.set(
+          this.topCoverRest.rx + pose.topCoverRot.x,
+          this.topCoverRest.ry + pose.topCoverRot.y,
+          this.topCoverRest.rz + pose.topCoverRot.z,
+        );
+      }
+    }
+
+    // Keep atmospheric sky dome centered on camera
+    if (this.skyDomeMesh) {
+      this.skyDomeMesh.position.set(this.camera.position.x, this.camera.position.y * 0.25, this.camera.position.z);
+    }
+
+    // Update live weather particles
+    this.updateWeatherParticles(snapshot, dt);
 
     // 2. Wind Flag Orientation & Flutter
     if (this.windFlagPivot) {
@@ -608,24 +1231,30 @@ export class ProvingGroundScene {
       this.windFlagCloth.rotation.x = Math.max(-0.8, -0.75 + snapshot.atmosphere.windMs * 0.065);
     }
 
-    // 3. Process Simulation Events (muzzle flash, brass ejection, impact puffs, sparks, explosions)
+    // 3. Process Simulation Events (muzzle flash, muzzle smoke, brass ejection, impact puffs/decals, explosions)
     for (const ev of events) {
       if (ev.type === 'GUNSHOT') {
         this.muzzleFlashTimerS = ev.suppressed ? 0.022 : 0.048;
-      } else if (ev.type === 'SHELL_EJECT' && ev.weaponClass !== 'LAUNCHER') {
+        if (!this.menuCameraActive) {
+          this.spawnMuzzleSmoke(snapshot, ev.suppressed);
+        }
+      } else if (ev.type === 'SHELL_EJECT' && ev.weaponClass !== 'LAUNCHER' && !this.menuCameraActive) {
         this.spawnEjectedBrass();
       } else if (ev.type === 'IMPACT_GROUND' || ev.type === 'RICOCHET') {
         this.spawnEffect(ev.pos, ev.type === 'RICOCHET' ? 0xfbbf24 : 0x9ca3af, 0.22, 0.45, 2.5);
       } else if (ev.type === 'IMPACT_TARGET') {
         const tv = this.targetVisuals.get(ev.targetId);
-        if (tv) tv.flashTimerS = 0.22;
+        if (tv) {
+          tv.flashTimerS = 0.22;
+          this.spawnTargetImpactDecal(tv, ev.pos, ev.zone === 'steel');
+        }
         this.spawnEffect(ev.pos, ev.zone === 'steel' ? 0xfde047 : ev.penetrated ? 0xef4444 : 0x38bdf8, 0.14, 0.3, 1.8);
       } else if (ev.type === 'EXPLOSION') {
         this.spawnEffect(ev.pos, 0xf97316, 0.8, 0.85, 9.0);
       }
     }
 
-    if (this.muzzleFlashTimerS > 0) {
+    if (this.muzzleFlashTimerS > 0 && !this.menuCameraActive) {
       this.muzzleFlashTimerS = Math.max(0, this.muzzleFlashTimerS - dt);
       this.muzzleLight.intensity = 4.6 * (this.muzzleFlashTimerS / 0.048);
       if (this.muzzleFlashMesh) {
@@ -700,7 +1329,7 @@ export class ProvingGroundScene {
       }
     }
 
-    // 6. Update transient effects
+    // 6. Update transient effects (impacts, explosions, and drifting muzzle smoke puffs)
     for (let i = this.effects.length - 1; i >= 0; i--) {
       const ef = this.effects[i];
       ef.ageS += dt;
@@ -713,8 +1342,83 @@ export class ProvingGroundScene {
         const k = ef.ageS / ef.maxAgeS;
         const s = 1 + k * ef.expandRate;
         ef.mesh.scale.set(s, s, s);
-        ef.mesh.material.opacity = (1 - k) * 0.85;
+        if (ef.vx !== undefined) ef.mesh.position.x += ef.vx * dt;
+        if (ef.vy !== undefined) ef.mesh.position.y += ef.vy * dt;
+        if (ef.vz !== undefined) ef.mesh.position.z += ef.vz * dt;
+        ef.mesh.material.opacity = (1 - k) * (ef.baseOpacity ?? 0.85);
       }
+    }
+
+    return emittedCues;
+  }
+
+  private spawnTargetImpactDecal(
+    tv: TargetVisual,
+    worldPos: { x: number; y: number; z: number },
+    isSteel: boolean,
+  ): void {
+    const THREE = this.THREE;
+    // Recycle oldest decal if pool reaches 32
+    if (this.impactDecals.length >= this.maxImpactDecals) {
+      const oldest = this.impactDecals.shift();
+      if (oldest) {
+        oldest.parent?.remove(oldest.mesh);
+      }
+    }
+
+    const mesh = new THREE.Mesh(this.decalGeo, isSteel ? this.decalMatSteel : this.decalMatBody);
+    // Flatten slightly into a crisp bullet-impact scorch mark
+    mesh.scale.set(1.1, 1.1, 0.35);
+
+    tv.pivot.updateMatrixWorld(true);
+    const localPos = new THREE.Vector3(worldPos.x, worldPos.y, worldPos.z);
+    tv.pivot.worldToLocal(localPos);
+    // Nudge slightly forward toward shooter so it never z-fights with plate surface
+    localPos.z += 0.018;
+    mesh.position.copy(localPos);
+
+    tv.pivot.add(mesh);
+    this.impactDecals.push({ mesh, parent: tv.pivot });
+  }
+
+  private spawnMuzzleSmoke(snapshot: SimSnapshot, suppressed: boolean): void {
+    const THREE = this.THREE;
+    const muzzleWorld = new THREE.Vector3(0, 0.018, this.muzzleLocalZ);
+    this.weaponRoot.updateMatrixWorld(true);
+    this.weaponRoot.localToWorld(muzzleWorld);
+
+    const windRad = (snapshot.atmosphere.windAzDeg * Math.PI) / 180;
+    const windSpeed = snapshot.atmosphere.windMs * 0.28;
+    const puffCount = suppressed ? 1 : 2;
+
+    for (let i = 0; i < puffCount; i++) {
+      const radius = (suppressed ? 0.032 : 0.052) + i * 0.018;
+      const baseOpacity = suppressed ? 0.24 : 0.34;
+      const mesh = new THREE.Mesh(
+        new THREE.SphereGeometry(radius, 7, 6),
+        new THREE.MeshBasicMaterial({
+          color: 0xdbe3ec,
+          transparent: true,
+          opacity: baseOpacity,
+          depthWrite: false,
+        }),
+      );
+      mesh.position.set(
+        muzzleWorld.x + (Math.random() - 0.5) * 0.04,
+        muzzleWorld.y + (Math.random() - 0.5) * 0.03,
+        muzzleWorld.z + (Math.random() - 0.5) * 0.04,
+      );
+      this.scene.add(mesh);
+      this.effects.push({
+        mesh,
+        ageS: 0,
+        maxAgeS: suppressed ? 0.55 : 0.85,
+        expandRate: suppressed ? 3.2 : 5.4,
+        vx: Math.sin(windRad) * windSpeed + (Math.random() - 0.5) * 0.18,
+        vy: 0.42 + Math.random() * 0.25,
+        vz: -Math.cos(windRad) * windSpeed + (Math.random() - 0.5) * 0.18,
+        baseOpacity,
+      });
     }
   }
 
@@ -735,7 +1439,13 @@ export class ProvingGroundScene {
     });
   }
 
-  private spawnEffect(pos: { x: number; y: number; z: number }, colorHex: number, radius: number, maxAgeS: number, expandRate: number): void {
+  private spawnEffect(
+    pos: { x: number; y: number; z: number },
+    colorHex: number,
+    radius: number,
+    maxAgeS: number,
+    expandRate: number,
+  ): void {
     const THREE = this.THREE;
     const mesh = new THREE.Mesh(
       new THREE.SphereGeometry(radius, 8, 8),
@@ -743,12 +1453,21 @@ export class ProvingGroundScene {
     );
     mesh.position.set(pos.x, pos.y + 0.05, pos.z);
     this.scene.add(mesh);
-    this.effects.push({ mesh, ageS: 0, maxAgeS, expandRate });
+    this.effects.push({ mesh, ageS: 0, maxAgeS, expandRate, baseOpacity: 0.85 });
   }
 
   public setAspect(width: number, height: number): void {
     if (width <= 0 || height <= 0) return;
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
+  }
+
+  public dispose(): void {
+    this.clearImpactDecals();
+    this.decalGeo?.dispose?.();
+    this.decalMatSteel?.dispose?.();
+    this.decalMatBody?.dispose?.();
+    this.pbrFactory.dispose();
+    this.modelLoader.clearCache();
   }
 }

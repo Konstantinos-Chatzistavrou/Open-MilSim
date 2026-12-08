@@ -1,0 +1,499 @@
+{
+  "schemaVersion": "1.0.0",
+  "ue58MetaSoundsClass": "UMetaSoundSource",
+  "sampleRateHz": 48000,
+  "weapons": {
+    "rifle_556": {
+      "metaSoundAsset": "/Game/Audio/Weapons/MSS_Rifle_556",
+      "samples": ["/audio/wpn_rifle_556.mp3"],
+      "playbackRateBase": 1.0,
+      "pitchJitter": 0.045,
+      "gain": 0.92,
+      "reverbSend": 0.42,
+      "subPunchHz": 122,
+      "proceduralFallback": {
+        "filterType": "lowpass",
+        "startCutoffHz": 2250,
+        "endCutoffHz": 185,
+        "decayS": 0.24,
+        "punchHz": 125,
+        "punchGain": 0.72,
+        "crackGain": 0.48
+      }
+    },
+    "rifle_762": {
+      "metaSoundAsset": "/Game/Audio/Weapons/MSS_Rifle_762",
+      "samples": ["/audio/wpn_rifle_762.mp3"],
+      "playbackRateBase": 0.97,
+      "pitchJitter": 0.04,
+      "gain": 0.98,
+      "reverbSend": 0.52,
+      "subPunchHz": 102,
+      "proceduralFallback": {
+        "filterType": "lowpass",
+        "startCutoffHz": 1650,
+        "endCutoffHz": 150,
+        "decayS": 0.31,
+        "punchHz": 102,
+        "punchGain": 0.82,
+        "crackGain": 0.52
+      }
+    },
+    "sniper_magnum": {
+      "metaSoundAsset": "/Game/Audio/Weapons/MSS_Sniper_Magnum",
+      "samples": ["/audio/wpn_sniper_magnum.mp3"],
+      "playbackRateBase": 0.94,
+      "pitchJitter": 0.035,
+      "gain": 1.05,
+      "reverbSend": 0.68,
+      "subPunchHz": 88,
+      "proceduralFallback": {
+        "filterType": "lowpass",
+        "startCutoffHz": 1450,
+        "endCutoffHz": 125,
+        "decayS": 0.42,
+        "punchHz": 86,
+        "punchGain": 0.92,
+        "crackGain": 0.62
+      }
+    },
+    "amr_50": {
+      "metaSoundAsset": "/Game/Audio/Weapons/MSS_AMR_50BMG",
+      "samples": ["/audio/wpn_amr_50.mp3"],
+      "playbackRateBase": 0.78,
+      "pitchJitter": 0.025,
+      "gain": 1.15,
+      "reverbSend": 0.82,
+      "subPunchHz": 62,
+      "proceduralFallback": {
+        "filterType": "lowpass",
+        "startCutoffHz": 1200,
+        "endCutoffHz": 85,
+        "decayS": 0.54,
+        "punchHz": 64,
+        "punchGain": 1.0,
+        "crackGain": 0.68
+      }
+    },
+    "smg_pistol": {
+      "metaSoundAsset": "/Game/Audio/Weapons/MSS_SMG_Pistol",
+      "samples": ["/audio/wpn_smg_pistol.mp3", "/audio/wpn_pistol_45.mp3"],
+      "playbackRateBase": 1.02,
+      "pitchJitter": 0.055,
+      "gain": 0.84,
+      "reverbSend": 0.30,
+      "subPunchHz": 158,
+      "proceduralFallback": {
+        "filterType": "lowpass",
+        "startCutoffHz": 2650,
+        "endCutoffHz": 220,
+        "decayS": 0.16,
+        "punchHz": 165,
+        "punchGain": 0.58,
+        "crackGain": 0.32
+      }
+    },
+    "shotgun": {
+      "metaSoundAsset": "/Game/Audio/Weapons/MSS_Shotgun_12G",
+      "samples": ["/audio/wpn_shotgun.mp3"],
+      "playbackRateBase": 0.96,
+      "pitchJitter": 0.04,
+      "gain": 1.04,
+      "reverbSend": 0.58,
+      "subPunchHz": 84,
+      "proceduralFallback": {
+        "filterType": "lowpass",
+        "startCutoffHz": 1350,
+        "endCutoffHz": 110,
+        "decayS": 0.39,
+        "punchHz": 84,
+        "punchGain": 0.95,
+        "crackGain": 0.35
+      }
+    },
+    "launcher": {
+      "metaSoundAsset": "/Game/Audio/Weapons/MSS_Launcher_40mm",
+      "samples": ["/audio/wpn_launcher.mp3"],
+      "playbackRateBase": 0.92,
+      "pitchJitter": 0.03,
+      "gain": 0.98,
+      "reverbSend": 0.48,
+      "subPunchHz": 68,
+      "proceduralFallback": {
+        "filterType": "lowpass",
+        "startCutoffHz": 720,
+        "endCutoffHz": 75,
+        "decayS": 0.45,
+        "punchHz": 72,
+        "punchGain": 0.96,
+        "crackGain": 0.15
+      }
+    },
+    "suppressed": {
+      "metaSoundAsset": "/Game/Audio/Weapons/MSS_Suppressed_Baffle",
+      "samples": ["/audio/wpn_suppressed.mp3"],
+      "playbackRateBase": 1.06,
+      "pitchJitter": 0.05,
+      "gain": 0.46,
+      "reverbSend": 0.08,
+      "subPunchHz": 152,
+      "proceduralFallback": {
+        "filterType": "bandpass",
+        "startCutoffHz": 1150,
+        "endCutoffHz": 340,
+        "decayS": 0.095,
+        "punchHz": 155,
+        "punchGain": 0.28,
+        "crackGain": 0.08
+      }
+    }
+  },
+  "foley": {
+    "mag_out": {
+      "metaSoundAsset": "/Game/Audio/Foley/MSS_MagOut",
+      "samples": ["/audio/foley_mag_out.mp3"],
+      "playbackRateBase": 1.0,
+      "pitchJitter": 0.04,
+      "gain": 0.62,
+      "proceduralFallback": { "freqHz": 440, "endFreqHz": 210, "durS": 0.085, "noiseGain": 0.18 }
+    },
+    "mag_in": {
+      "metaSoundAsset": "/Game/Audio/Foley/MSS_MagIn",
+      "samples": ["/audio/foley_mag_in.mp3"],
+      "playbackRateBase": 1.0,
+      "pitchJitter": 0.04,
+      "gain": 0.68,
+      "proceduralFallback": { "freqHz": 620, "endFreqHz": 290, "durS": 0.095, "noiseGain": 0.22 }
+    },
+    "bolt_rack": {
+      "metaSoundAsset": "/Game/Audio/Foley/MSS_BoltRack",
+      "samples": ["/audio/foley_bolt_rack.mp3"],
+      "playbackRateBase": 1.05,
+      "pitchJitter": 0.04,
+      "gain": 0.72,
+      "proceduralFallback": { "freqHz": 880, "endFreqHz": 380, "durS": 0.14, "noiseGain": 0.26 }
+    },
+    "pump": {
+      "metaSoundAsset": "/Game/Audio/Foley/MSS_ShotgunPump",
+      "samples": ["/audio/foley_pump.mp3"],
+      "playbackRateBase": 1.0,
+      "pitchJitter": 0.035,
+      "gain": 0.76,
+      "proceduralFallback": { "freqHz": 520, "endFreqHz": 260, "durS": 0.18, "noiseGain": 0.30 }
+    },
+    "dry_fire": {
+      "metaSoundAsset": "/Game/Audio/Foley/MSS_DryFire",
+      "samples": ["/audio/foley_dry_fire.mp3"],
+      "playbackRateBase": 1.05,
+      "pitchJitter": 0.05,
+      "gain": 0.55,
+      "proceduralFallback": { "freqHz": 980, "endFreqHz": 410, "durS": 0.032, "noiseGain": 0.10 }
+    },
+    "brass_clink": {
+      "metaSoundAsset": "/Game/Audio/Foley/MSS_BrassClink",
+      "samples": ["/audio/foley_brass_clink.mp3"],
+      "playbackRateBase": 1.18,
+      "pitchJitter": 0.12,
+      "gain": 0.28,
+      "proceduralFallback": { "freqHz": 4350, "endFreqHz": 3900, "durS": 0.06, "noiseGain": 0.04 }
+    },
+    "steel_ping": {
+      "metaSoundAsset": "/Game/Audio/Impacts/MSS_AR500_SteelPing",
+      "samples": ["/audio/foley_steel_ping.mp3", "/audio/foley_steel_ping_2.mp3"],
+      "playbackRateBase": 1.08,
+      "pitchJitter": 0.08,
+      "gain": 0.78,
+      "proceduralFallback": { "freqHz": 1480, "endFreqHz": 1465, "durS": 0.48, "noiseGain": 0.08 }
+    },
+    "ricochet": {
+      "metaSoundAsset": "/Game/Audio/Impacts/MSS_Ricochet",
+      "samples": ["/audio/foley_ricochet.mp3"],
+      "playbackRateBase": 1.35,
+      "pitchJitter": 0.16,
+      "gain": 0.36,
+      "proceduralFallback": { "freqHz": 2400, "endFreqHz": 520, "durS": 0.26, "noiseGain": 0.10 }
+    },
+    "explosion": {
+      "metaSoundAsset": "/Game/Audio/Impacts/MSS_Explosion_HE",
+      "samples": ["/audio/foley_explosion.mp3"],
+      "playbackRateBase": 0.92,
+      "pitchJitter": 0.06,
+      "gain": 1.05,
+      "proceduralFallback": { "freqHz": 520, "endFreqHz": 52, "durS": 1.15, "noiseGain": 0.95 }
+    },
+    "ui_click": {
+      "metaSoundAsset": "/Game/Audio/UI/MSS_TacticalClick",
+      "samples": ["/audio/foley_ui_click.mp3"],
+      "playbackRateBase": 1.0,
+      "pitchJitter": 0.03,
+      "gain": 0.52,
+      "proceduralFallback": { "freqHz": 1240, "endFreqHz": 720, "durS": 0.022, "noiseGain": 0.04 }
+    }
+  },
+  "weather": {
+    "wind_loop": {
+      "metaSoundAsset": "/Game/Audio/Weather/MSS_WindAmbienceLoop",
+      "samples": ["/audio/weather_wind_loop.wav"],
+      "loop": true,
+      "baseGain": 0.32,
+      "minCutoffHz": 180,
+      "maxCutoffHz": 1650
+    },
+    "rain_loop": {
+      "metaSoundAsset": "/Game/Audio/Weather/MSS_RainAmbienceLoop",
+      "samples": ["/audio/weather_rain_loop.wav"],
+      "loop": true,
+      "baseGain": 0.24,
+      "minCutoffHz": 600,
+      "maxCutoffHz": 4200
+    },
+    "thunder_distant": {
+      "metaSoundAsset": "/Game/Audio/Weather/MSS_ColdFrontRumble",
+      "samples": ["/audio/weather_thunder_distant.mp3"],
+      "loop": false,
+      "baseGain": 0.42,
+      "minCutoffHz": 95,
+      "maxCutoffHz": 420
+    }
+  },
+  "footsteps": {
+    "range_pad": {
+      "metaSoundAsset": "/Game/Audio/Locomotion/MSS_Step_ConcretePad",
+      "samples": ["/audio/step_range_pad.mp3"],
+      "playbackRateBase": 1.0,
+      "pitchJitter": 0.09,
+      "gain": 0.42,
+      "proceduralFallback": { "bandHz": 780, "q": 1.4, "durS": 0.065, "thumpHz": 115 }
+    },
+    "road": {
+      "metaSoundAsset": "/Game/Audio/Locomotion/MSS_Step_GravelRoad",
+      "samples": ["/audio/step_road.mp3"],
+      "playbackRateBase": 1.02,
+      "pitchJitter": 0.11,
+      "gain": 0.46,
+      "proceduralFallback": { "bandHz": 1450, "q": 1.1, "durS": 0.085, "thumpHz": 100 }
+    },
+    "grass": {
+      "metaSoundAsset": "/Game/Audio/Locomotion/MSS_Step_Grass",
+      "samples": ["/audio/step_grass.mp3"],
+      "playbackRateBase": 0.98,
+      "pitchJitter": 0.10,
+      "gain": 0.38,
+      "proceduralFallback": { "bandHz": 1100, "q": 0.85, "durS": 0.095, "thumpHz": 85 }
+    },
+    "rock": {
+      "metaSoundAsset": "/Game/Audio/Locomotion/MSS_Step_AlpineRock",
+      "samples": ["/audio/step_rock.mp3"],
+      "playbackRateBase": 1.08,
+      "pitchJitter": 0.10,
+      "gain": 0.48,
+      "proceduralFallback": { "bandHz": 1750, "q": 1.8, "durS": 0.07, "thumpHz": 130 }
+    },
+    "mud": {
+      "metaSoundAsset": "/Game/Audio/Locomotion/MSS_Step_BorealMud",
+      "samples": ["/audio/step_mud.mp3"],
+      "playbackRateBase": 0.92,
+      "pitchJitter": 0.10,
+      "gain": 0.52,
+      "proceduralFallback": { "bandHz": 520, "q": 2.2, "durS": 0.115, "thumpHz": 74 }
+    }
+  },
+  "credits": [
+    {
+      "file": "/audio/wpn_rifle_556.mp3",
+      "source": "https://raw.githubusercontent.com/buddingmonkey/FreeFirearmsSFXLibrary/main/Prepared%20SFX/AR-15/D_32P.wav",
+      "pack": "The Free Firearm Sound Library (AR-15 / M4 5.56x45 near-distance)",
+      "author": "Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney (via OpenGameArt / FreeFirearmsSFXLibrary)",
+      "license": "CC0 1.0 Universal (Public Domain)"
+    },
+    {
+      "file": "/audio/wpn_rifle_762.mp3",
+      "source": "https://raw.githubusercontent.com/buddingmonkey/FreeFirearmsSFXLibrary/main/Prepared%20SFX/AK-47/C_28P.wav",
+      "pack": "The Free Firearm Sound Library (AK-47 7.62x39 near-distance)",
+      "author": "Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney",
+      "license": "CC0 1.0 Universal (Public Domain)"
+    },
+    {
+      "file": "/audio/wpn_sniper_magnum.mp3",
+      "source": "https://raw.githubusercontent.com/buddingmonkey/FreeFirearmsSFXLibrary/main/Prepared%20SFX/Tikka/W_29P.wav",
+      "pack": "The Free Firearm Sound Library (Tikka T3 .30-06 bolt-action near-distance)",
+      "author": "Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney",
+      "license": "CC0 1.0 Universal (Public Domain)"
+    },
+    {
+      "file": "/audio/wpn_amr_50.mp3",
+      "source": "https://raw.githubusercontent.com/buddingmonkey/FreeFirearmsSFXLibrary/main/Prepared%20SFX/Mosin%20Nagant/M_21P.wav",
+      "pack": "The Free Firearm Sound Library (Mosin Nagant 7.62x54R heavy bolt-action)",
+      "author": "Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney",
+      "license": "CC0 1.0 Universal (Public Domain)"
+    },
+    {
+      "file": "/audio/wpn_smg_pistol.mp3",
+      "source": "https://raw.githubusercontent.com/buddingmonkey/FreeFirearmsSFXLibrary/main/Prepared%20SFX/Walther%20PPQ/X_39P.wav",
+      "pack": "The Free Firearm Sound Library (Walther PPQ 9mm near-distance)",
+      "author": "Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney",
+      "license": "CC0 1.0 Universal (Public Domain)"
+    },
+    {
+      "file": "/audio/wpn_pistol_45.mp3",
+      "source": "https://raw.githubusercontent.com/buddingmonkey/FreeFirearmsSFXLibrary/main/Prepared%20SFX/1911/A_42P.wav",
+      "pack": "The Free Firearm Sound Library (M1911 .45 ACP near-distance)",
+      "author": "Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney",
+      "license": "CC0 1.0 Universal (Public Domain)"
+    },
+    {
+      "file": "/audio/wpn_shotgun.mp3",
+      "source": "https://raw.githubusercontent.com/buddingmonkey/FreeFirearmsSFXLibrary/main/Prepared%20SFX/Mossberg/N_30P.wav",
+      "pack": "The Free Firearm Sound Library (Mossberg 12-gauge near-distance)",
+      "author": "Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney",
+      "license": "CC0 1.0 Universal (Public Domain)"
+    },
+    {
+      "file": "/audio/wpn_suppressed.mp3",
+      "source": "https://raw.githubusercontent.com/buddingmonkey/FreeFirearmsSFXLibrary/main/Prepared%20SFX/Savage%2010%20.300%20Blackout/T_27P.wav",
+      "pack": "The Free Firearm Sound Library (Savage Model 10 .300 AAC Blackout)",
+      "author": "Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney",
+      "license": "CC0 1.0 Universal (Public Domain)"
+    },
+    {
+      "file": "/audio/wpn_launcher.mp3",
+      "source": "https://raw.githubusercontent.com/Robj1925/free-sfx-library/main/sounds/lavender-cc0-sounds/25-CC0-bang-sfx/cannon_03.ogg",
+      "pack": "25 CC0 Bang SFX (via Robj1925/free-sfx-library)",
+      "author": "rubberduck / lavender-cc0-sounds",
+      "license": "CC0 1.0 Universal (Public Domain)"
+    },
+    {
+      "file": "/audio/foley_mag_out.mp3",
+      "source": "https://opengameart.org/sites/default/files/clipload1.wav",
+      "pack": "Gun Reload Sound Effects (OpenGameArt)",
+      "author": "Brian MacIntosh (BMacZero)",
+      "license": "CC0 1.0 Universal (Public Domain)"
+    },
+    {
+      "file": "/audio/foley_mag_in.mp3",
+      "source": "https://opengameart.org/sites/default/files/clipload2.wav",
+      "pack": "Gun Reload Sound Effects (OpenGameArt)",
+      "author": "Brian MacIntosh (BMacZero)",
+      "license": "CC0 1.0 Universal (Public Domain)"
+    },
+    {
+      "file": "/audio/foley_bolt_rack.mp3",
+      "source": "https://opengameart.org/sites/default/files/shotgunsounds.zip",
+      "pack": "Shotgun Reload Sound Effects - Rack.mp3 (OpenGameArt)",
+      "author": "zer0_sol",
+      "license": "CC0 1.0 Universal (Public Domain)"
+    },
+    {
+      "file": "/audio/foley_pump.mp3",
+      "source": "https://opengameart.org/sites/default/files/shotguncock_0.wav",
+      "pack": "Gun Reload Sounds (OpenGameArt)",
+      "author": "OpenGameArt CC0 contributor",
+      "license": "CC0 1.0 Universal (Public Domain)"
+    },
+    {
+      "file": "/audio/foley_dry_fire.mp3",
+      "source": "https://raw.githubusercontent.com/Robj1925/free-sfx-library/main/sounds/sfx-kit/interface/click-latch-firm.wav",
+      "pack": "free-sfx-library (sfx-kit/interface)",
+      "author": "Robj1925/free-sfx-library",
+      "license": "CC0 1.0 Universal (Public Domain)"
+    },
+    {
+      "file": "/audio/foley_brass_clink.mp3",
+      "source": "https://opengameart.org/sites/default/files/clink2.wav",
+      "pack": "Metal Impact Sounds (OpenGameArt)",
+      "author": "Brian MacIntosh (BMacZero)",
+      "license": "CC0 1.0 Universal (Public Domain)"
+    },
+    {
+      "file": "/audio/foley_steel_ping.mp3",
+      "source": "https://opengameart.org/sites/default/files/bing1.wav",
+      "pack": "Metal Impact Sounds (OpenGameArt)",
+      "author": "Brian MacIntosh (BMacZero)",
+      "license": "CC0 1.0 Universal (Public Domain)"
+    },
+    {
+      "file": "/audio/foley_steel_ping_2.mp3",
+      "source": "https://opengameart.org/sites/default/files/bong1.wav",
+      "pack": "Metal Impact Sounds (OpenGameArt)",
+      "author": "Brian MacIntosh (BMacZero)",
+      "license": "CC0 1.0 Universal (Public Domain)"
+    },
+    {
+      "file": "/audio/foley_ricochet.mp3",
+      "source": "https://raw.githubusercontent.com/Robj1925/free-sfx-library/main/sounds/lavender-cc0-sounds/100-CC0-wood-metal-SFX/metal_spring_01.ogg",
+      "pack": "100 CC0 Wood & Metal SFX (via Robj1925/free-sfx-library)",
+      "author": "rubberduck / lavender-cc0-sounds",
+      "license": "CC0 1.0 Universal (Public Domain)"
+    },
+    {
+      "file": "/audio/foley_explosion.mp3",
+      "source": "https://opengameart.org/sites/default/files/Chunky%20Explosion.mp3",
+      "pack": "Chunky Explosion (OpenGameArt)",
+      "author": "OpenGameArt CC0 contributor",
+      "license": "CC0 1.0 Universal (Public Domain)"
+    },
+    {
+      "file": "/audio/foley_ui_click.mp3",
+      "source": "https://raw.githubusercontent.com/Robj1925/free-sfx-library/main/sounds/sfx-kit/interface/click-button-firm.wav",
+      "pack": "free-sfx-library (sfx-kit/interface)",
+      "author": "Robj1925/free-sfx-library",
+      "license": "CC0 1.0 Universal (Public Domain)"
+    },
+    {
+      "file": "/audio/weather_wind_loop.wav",
+      "source": "https://opengameart.org/sites/default/files/wind%20background%20noise%202_01.mp3",
+      "pack": "Mild Wind Background Noise (OpenGameArt)",
+      "author": "OpenGameArt CC0 contributor",
+      "license": "CC0 1.0 Universal (Public Domain)"
+    },
+    {
+      "file": "/audio/weather_rain_loop.wav",
+      "source": "https://raw.githubusercontent.com/Robj1925/free-sfx-library/main/sounds/plinkfx/nature/rain-loop-1.wav",
+      "pack": "PlinkFX Nature Loops (via Robj1925/free-sfx-library)",
+      "author": "maximilianfeix / PlinkFX",
+      "license": "CC0 1.0 Universal (Public Domain)"
+    },
+    {
+      "file": "/audio/weather_thunder_distant.mp3",
+      "source": "https://raw.githubusercontent.com/Robj1925/free-sfx-library/main/sounds/sfx-kit/cinematic-hits/cinematic-thunder-big.wav",
+      "pack": "free-sfx-library (sfx-kit/cinematic-hits)",
+      "author": "Robj1925/free-sfx-library",
+      "license": "CC0 1.0 Universal (Public Domain)"
+    },
+    {
+      "file": "/audio/step_range_pad.mp3",
+      "source": "https://raw.githubusercontent.com/Robj1925/free-sfx-library/main/sounds/jinglescript-sfx/footstep-concrete.wav",
+      "pack": "JingleScript Foley (via Robj1925/free-sfx-library)",
+      "author": "jinglescript-sfx",
+      "license": "CC0 1.0 Universal (Public Domain)"
+    },
+    {
+      "file": "/audio/step_road.mp3",
+      "source": "https://raw.githubusercontent.com/Robj1925/free-sfx-library/main/sounds/plinkfx/footstep/step-gravel-1.wav",
+      "pack": "PlinkFX Footsteps (via Robj1925/free-sfx-library)",
+      "author": "maximilianfeix / PlinkFX",
+      "license": "CC0 1.0 Universal (Public Domain)"
+    },
+    {
+      "file": "/audio/step_grass.mp3",
+      "source": "https://raw.githubusercontent.com/Robj1925/free-sfx-library/main/sounds/plinkfx/footstep/step-grass-1.wav",
+      "pack": "PlinkFX Footsteps (via Robj1925/free-sfx-library)",
+      "author": "maximilianfeix / PlinkFX",
+      "license": "CC0 1.0 Universal (Public Domain)"
+    },
+    {
+      "file": "/audio/step_rock.mp3",
+      "source": "https://raw.githubusercontent.com/Robj1925/free-sfx-library/main/sounds/plinkfx/footstep/step-gravel-3.wav",
+      "pack": "PlinkFX Footsteps (via Robj1925/free-sfx-library)",
+      "author": "maximilianfeix / PlinkFX",
+      "license": "CC0 1.0 Universal (Public Domain)"
+    },
+    {
+      "file": "/audio/step_mud.mp3",
+      "source": "https://raw.githubusercontent.com/Robj1925/free-sfx-library/main/sounds/plinkfx/footstep/step-mud-1.wav",
+      "pack": "PlinkFX Footsteps (via Robj1925/free-sfx-library)",
+      "author": "maximilianfeix / PlinkFX",
+      "license": "CC0 1.0 Universal (Public Domain)"
+    }
+  ]
+}

@@ -6,14 +6,19 @@ import type { AtmosphereConfig, SimEvent, SimSnapshot } from '@/core';
 import {
   AcousticAudioEngine,
   createWebGPURenderer,
+  DEFAULT_USER_SETTINGS,
   InputController,
+  loadUserSettings,
   ProvingGroundScene,
-  type GraphicsQuality,
+  saveUserSettings,
   type RendererHandle,
+  type UserSettings,
 } from '@/engine';
 import { ArmoryModal } from './ArmoryModal';
 import { DopeCardModal } from './DopeCardModal';
 import { MobileTouchControls } from './MobileTouchControls';
+import { SettingsModal } from './SettingsModal';
+import { StartMenuOverlay, type InputDeviceStatus } from './StartMenuOverlay';
 import { TacticalHUD } from './TacticalHUD';
 import { UE58ExportModal } from './UE58ExportModal';
 
@@ -23,6 +28,8 @@ interface FeedMsg {
   tone: 'info' | 'hit' | 'warn' | 'qual';
 }
 
+type ActiveOverlay = 'menu' | 'none' | 'armory' | 'dope' | 'ue58' | 'settings';
+
 export const GameViewport: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const simRef = useRef<SimulationWorld | null>(null);
@@ -30,14 +37,23 @@ export const GameViewport: React.FC = () => {
   const audioRef = useRef<AcousticAudioEngine | null>(null);
   const rendererRef = useRef<RendererHandle | null>(null);
   const sceneRef = useRef<ProvingGroundScene | null>(null);
-  const qualityRef = useRef<GraphicsQuality>('MEDIUM');
+  const settingsRef = useRef<UserSettings>(DEFAULT_USER_SETTINGS);
+  const activeOverlayRef = useRef<ActiveOverlay>('menu');
   const feedIdRef = useRef(1);
 
   const [snapshot, setSnapshot] = useState<SimSnapshot | null>(null);
   const [backendLabel, setBackendLabel] = useState('INITIALIZING WEBGPU...');
   const [pointerLocked, setPointerLocked] = useState(false);
-  const [activeModal, setActiveModal] = useState<'none' | 'armory' | 'dope' | 'ue58'>('none');
+  const [activeOverlay, setActiveOverlay] = useState<ActiveOverlay>('menu');
+  const [hasDeployed, setHasDeployed] = useState(false);
   const [isTouchDevice, setIsTouchDevice] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [settings, setSettings] = useState<UserSettings>(DEFAULT_USER_SETTINGS);
+  const [deviceStatus, setDeviceStatus] = useState<InputDeviceStatus>({
+    activeDevice: 'kbm',
+    gamepadConnected: false,
+    gamepadName: null,
+  });
   const [feedMessages, setFeedMessages] = useState<FeedMsg[]>([]);
 
   const pushFeed = useCallback((text: string, tone: FeedMsg['tone'] = 'info') => {
@@ -45,25 +61,83 @@ export const GameViewport: React.FC = () => {
     setFeedMessages((prev) => [...prev.slice(-8), { id, text, tone }]);
   }, []);
 
-  const openModal = useCallback((modal: 'none' | 'armory' | 'dope' | 'ue58') => {
-    setActiveModal(modal);
-    if (modal !== 'none' && document.pointerLockElement) {
+  const setOverlay = useCallback((next: ActiveOverlay) => {
+    activeOverlayRef.current = next;
+    setActiveOverlay(next);
+    if (next !== 'none' && typeof document !== 'undefined' && document.pointerLockElement) {
       document.exitPointerLock?.();
     }
     if (inputRef.current) {
-      inputRef.current.enabled = modal === 'none';
+      inputRef.current.enabled = next === 'none';
+    }
+    if (sceneRef.current) {
+      sceneRef.current.setMenuCameraMode(next === 'menu');
     }
   }, []);
 
+  const applySettingsLive = useCallback((next: UserSettings) => {
+    settingsRef.current = next;
+    setSettings(next);
+    saveUserSettings(next);
+    rendererRef.current?.setQuality(next.graphics.quality);
+    audioRef.current?.applySettings(next.audio);
+    inputRef.current?.applySettings(next);
+    sceneRef.current?.setWeatherParticlesEnabled(next.graphics.weatherParticles);
+  }, []);
+
+  const toggleFullscreen = useCallback(() => {
+    if (typeof document === 'undefined') return;
+    audioRef.current?.unlock();
+    audioRef.current?.playFoleyCue('ui_click');
+    try {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen?.().catch(() => {});
+      } else {
+        document.exitFullscreen?.().catch(() => {});
+      }
+    } catch {
+      // Ignore fullscreen restrictions on unsupported browsers
+    }
+  }, []);
+
+  const deployToRange = useCallback(() => {
+    audioRef.current?.unlock();
+    audioRef.current?.playFoleyCue('ui_click');
+    setHasDeployed(true);
+    setOverlay('none');
+    const dev = inputRef.current?.getDeviceStatus();
+    if (dev?.activeDevice === 'kbm' && !('ontouchstart' in window && navigator.maxTouchPoints > 0)) {
+      inputRef.current?.requestPointerLock();
+    }
+  }, [setOverlay]);
+
   useEffect(() => {
-    setIsTouchDevice('ontouchstart' in window || navigator.maxTouchPoints > 0);
+    const loaded = loadUserSettings();
+    settingsRef.current = loaded;
+    setSettings(loaded);
+
+    const detectedTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+    setIsTouchDevice(detectedTouch);
+
+    const onFullscreenChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', onFullscreenChange);
 
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas) {
+      return () => {
+        document.removeEventListener('fullscreenchange', onFullscreenChange);
+      };
+    }
 
     const sim = new SimulationWorld('thessalia_range', 'role_rifleman');
     const input = new InputController();
     const audio = new AcousticAudioEngine();
+
+    input.applySettings(loaded);
+    input.enabled = false; // starts on Start Menu
+    audio.applySettings(loaded.audio);
 
     simRef.current = sim;
     inputRef.current = input;
@@ -80,41 +154,6 @@ export const GameViewport: React.FC = () => {
     let disposed = false;
     let rafId = 0;
 
-    const handleGlobalKeys = (e: KeyboardEvent) => {
-      if (e.code === 'Tab') {
-        e.preventDefault();
-        setActiveModal((cur) => {
-          const next = cur === 'armory' ? 'none' : 'armory';
-          if (next !== 'none' && document.pointerLockElement) document.exitPointerLock?.();
-          if (inputRef.current) inputRef.current.enabled = next === 'none';
-          return next;
-        });
-      } else if (e.code === 'KeyK') {
-        e.preventDefault();
-        setActiveModal((cur) => {
-          const next = cur === 'dope' ? 'none' : 'dope';
-          if (next !== 'none' && document.pointerLockElement) document.exitPointerLock?.();
-          if (inputRef.current) inputRef.current.enabled = next === 'none';
-          return next;
-        });
-      } else if (e.code === 'KeyU') {
-        e.preventDefault();
-        setActiveModal((cur) => {
-          const next = cur === 'ue58' ? 'none' : 'ue58';
-          if (next !== 'none' && document.pointerLockElement) document.exitPointerLock?.();
-          if (inputRef.current) inputRef.current.enabled = next === 'none';
-          return next;
-        });
-      } else if (e.code === 'KeyT' && input.enabled) {
-        sim.resetAllTargets();
-        pushFeed('All Proving Ground targets reset.', 'info');
-      } else if (e.code === 'Escape') {
-        setActiveModal('none');
-        input.enabled = true;
-      }
-    };
-    window.addEventListener('keydown', handleGlobalKeys);
-
     const handleResize = () => {
       const w = window.innerWidth;
       const h = window.innerHeight;
@@ -124,7 +163,7 @@ export const GameViewport: React.FC = () => {
     window.addEventListener('resize', handleResize);
 
     // Boot Three.js r187 WebGPU renderer
-    createWebGPURenderer(canvas, qualityRef.current)
+    createWebGPURenderer(canvas, loaded.graphics.quality)
       .then((handle) => {
         if (disposed) {
           handle.dispose();
@@ -134,8 +173,10 @@ export const GameViewport: React.FC = () => {
         setBackendLabel(handle.backendLabel);
         handle.resize(window.innerWidth, window.innerHeight);
 
-        const sceneView = new ProvingGroundScene(handle.THREE, sim.getSnapshot(), qualityRef.current);
+        const sceneView = new ProvingGroundScene(handle.THREE, sim.getSnapshot(), loaded.graphics.quality);
         sceneView.setAspect(window.innerWidth, window.innerHeight);
+        sceneView.setWeatherParticlesEnabled(loaded.graphics.weatherParticles);
+        sceneView.setMenuCameraMode(activeOverlayRef.current === 'menu');
         sceneRef.current = sceneView;
 
         let lastTimeMs = performance.now();
@@ -148,20 +189,65 @@ export const GameViewport: React.FC = () => {
 
           const rawDt = Math.min(0.05, Math.max(0.001, (nowMs - lastTimeMs) / 1000));
           lastTimeMs = nowMs;
-          accumulator += rawDt;
+          const curSettings = settingsRef.current;
+          const curOverlay = activeOverlayRef.current;
+
+          // Poll UI/Menu triggers from keyboard keybinds & Gamepad Start/Select every frame
+          if (curOverlay !== 'none') {
+            // Keep gamepad polling alive in menus so Start/Select & Settings tester update live
+            input.consumeInput(rawDt);
+          }
+          const uiActions = input.consumeUiActions();
+          if (uiActions.toggleMenu) {
+            audio.playFoleyCue('ui_click');
+            if (curOverlay === 'none') setOverlay('menu');
+            else if (curOverlay === 'menu') {
+              setHasDeployed(true);
+              setOverlay('none');
+            } else {
+              setOverlay('none');
+            }
+          } else if (uiActions.toggleArmory) {
+            audio.playFoleyCue('ui_click');
+            setOverlay(curOverlay === 'armory' ? 'none' : 'armory');
+          } else if (uiActions.toggleDope) {
+            audio.playFoleyCue('ui_click');
+            setOverlay(curOverlay === 'dope' ? 'none' : 'dope');
+          } else if (uiActions.toggleUE58) {
+            audio.playFoleyCue('ui_click');
+            setOverlay(curOverlay === 'ue58' ? 'none' : 'ue58');
+          } else if (uiActions.resetTargets && curOverlay === 'none') {
+            sim.resetAllTargets();
+            sceneView.clearImpactDecals();
+            audio.playFoleyCue('ui_click');
+            pushFeed('All Proving Ground targets & decals reset.', 'info');
+          }
+          if (uiActions.inspect && curOverlay === 'none') {
+            sceneView.triggerWeaponInspect();
+          }
 
           const frameEvents: SimEvent[] = [];
 
-          // Fixed 60 Hz deterministic simulation ticks
-          while (accumulator >= FIXED_SIM_DT) {
-            const simInput = input.consumeInput();
-            const stepEvents = sim.step(simInput, FIXED_SIM_DT);
-            if (stepEvents.length > 0) frameEvents.push(...stepEvents);
-            accumulator -= FIXED_SIM_DT;
+          // Fixed 60 Hz deterministic simulation ticks when deployed
+          if (activeOverlayRef.current === 'none') {
+            accumulator += rawDt;
+            while (accumulator >= FIXED_SIM_DT) {
+              const simInput = input.consumeInput(FIXED_SIM_DT);
+              const stepEvents = sim.step(simInput, FIXED_SIM_DT);
+              if (stepEvents.length > 0) frameEvents.push(...stepEvents);
+              accumulator -= FIXED_SIM_DT;
+            }
+          } else {
+            accumulator = 0;
           }
+
+          const snap = sim.getSnapshot();
+          const optic = snap.weapon.weapon.optics[snap.weapon.opticIndex] ?? snap.weapon.weapon.optics[0];
+          input.activeMagnification = snap.player.ads ? optic.magnification : 1.0;
 
           if (frameEvents.length > 0) {
             audio.processEvents(frameEvents);
+            input.triggerHapticsForEvents(frameEvents, snap.weapon.recoilEnergyJ);
             for (const ev of frameEvents) {
               if (ev.type === 'IMPACT_TARGET') {
                 pushFeed(
@@ -178,18 +264,41 @@ export const GameViewport: React.FC = () => {
             }
           }
 
-          const snap = sim.getSnapshot();
-          const optic = snap.weapon.weapon.optics[snap.weapon.opticIndex] ?? snap.weapon.weapon.optics[0];
-          input.activeMagnification = snap.player.ads ? optic.magnification : 1.0;
+          // Continuous weather soundscape + surface footsteps + ATLS heartbeat
+          audio.updateAmbience(snap, rawDt);
+          if (activeOverlayRef.current === 'none') {
+            const surf = sim.terrain.getSurface(snap.player.position.x, snap.player.position.z);
+            audio.updateLocomotion(snap.player.speedMs, surf, rawDt);
+          }
 
-          sceneView.sync(snap, frameEvents, rawDt, qualityRef.current);
+          // Sync 3D PBR scene + multi-stage weapon animations -> play emitted foley cues
+          const foleyCues = sceneView.sync(snap, frameEvents, rawDt, curSettings.graphics.quality, {
+            baseFovDeg: curSettings.graphics.fovDeg,
+            weatherParticles: curSettings.graphics.weatherParticles,
+          });
+          for (const cue of foleyCues) {
+            audio.playFoleyCue(cue);
+          }
+
           handle.render(sceneView.scene, sceneView.camera);
 
-          // Sync React HUD at ~20 Hz to keep WebGPU frame pacing silky smooth
+          // Sync React HUD & live device badge at ~20 Hz
           hudSyncCounter += 1;
           if (hudSyncCounter >= 3 || frameEvents.length > 0) {
             hudSyncCounter = 0;
             setSnapshot(snap);
+            const st = input.getDeviceStatus();
+            setDeviceStatus((prev) =>
+              prev.activeDevice === st.activeDevice &&
+              prev.gamepadConnected === st.gamepadConnected &&
+              prev.gamepadName === st.gamepadName
+                ? prev
+                : {
+                    activeDevice: st.activeDevice,
+                    gamepadConnected: st.gamepadConnected,
+                    gamepadName: st.gamepadName,
+                  },
+            );
           }
         };
 
@@ -202,39 +311,70 @@ export const GameViewport: React.FC = () => {
     return () => {
       disposed = true;
       cancelAnimationFrame(rafId);
-      window.removeEventListener('keydown', handleGlobalKeys);
+      document.removeEventListener('fullscreenchange', onFullscreenChange);
       window.removeEventListener('resize', handleResize);
       input.detach();
       audio.dispose();
+      sceneRef.current?.dispose();
       rendererRef.current?.dispose();
     };
-  }, [pushFeed]);
+  }, [pushFeed, setOverlay]);
 
   const handleCanvasClick = () => {
-    if (activeModal !== 'none') return;
+    if (activeOverlay !== 'none') return;
     audioRef.current?.unlock();
-    inputRef.current?.requestPointerLock();
+    if (!isTouchDevice) {
+      inputRef.current?.requestPointerLock();
+    }
   };
 
+  const showTouchControls =
+    activeOverlay === 'none' &&
+    (settings.touch.mode === 'on' || (settings.touch.mode === 'auto' && isTouchDevice));
+
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-slate-950">
+    <div className="relative h-screen w-screen overflow-hidden bg-[#090c0f]">
       <canvas
         ref={canvasRef}
         onClick={handleCanvasClick}
         className="block h-full w-full cursor-crosshair"
       />
 
-      {snapshot && (
+      {/* Live Arma Reforger x WARDOGS Tactical HUD (visible while deployed) */}
+      {snapshot && activeOverlay !== 'menu' && (
         <TacticalHUD
           snapshot={snapshot}
           backendLabel={backendLabel}
           pointerLocked={pointerLocked}
           feedMessages={feedMessages}
-          onOpenArmory={() => openModal('armory')}
-          onOpenDope={() => openModal('dope')}
-          onOpenUE58={() => openModal('ue58')}
+          settings={settings}
+          isFullscreen={isFullscreen}
+          deviceStatus={deviceStatus}
+          onOpenMenu={() => {
+            audioRef.current?.playFoleyCue('ui_click');
+            setOverlay('menu');
+          }}
+          onOpenArmory={() => {
+            audioRef.current?.playFoleyCue('ui_click');
+            setOverlay('armory');
+          }}
+          onOpenDope={() => {
+            audioRef.current?.playFoleyCue('ui_click');
+            setOverlay('dope');
+          }}
+          onOpenUE58={() => {
+            audioRef.current?.playFoleyCue('ui_click');
+            setOverlay('ue58');
+          }}
+          onOpenSettings={() => {
+            audioRef.current?.playFoleyCue('ui_click');
+            setOverlay('settings');
+          }}
+          onToggleFullscreen={toggleFullscreen}
           onResetTargets={() => {
             simRef.current?.resetAllTargets();
+            sceneRef.current?.clearImpactDecals();
+            audioRef.current?.playFoleyCue('ui_click');
             pushFeed('All Proving Ground targets reset.', 'info');
           }}
           onUseMed={(itemId) => {
@@ -247,11 +387,73 @@ export const GameViewport: React.FC = () => {
         />
       )}
 
+      {/* Ergonomic Smartphone / Tablet Touch Controls + Tap-to-Fullscreen */}
       {inputRef.current && (
-        <MobileTouchControls input={inputRef.current} visible={isTouchDevice && activeModal === 'none'} />
+        <MobileTouchControls
+          input={inputRef.current}
+          visible={showTouchControls}
+          settings={settings}
+          isFullscreen={isFullscreen}
+          onToggleFullscreen={toggleFullscreen}
+          onInspect={() => sceneRef.current?.triggerWeaponInspect()}
+        />
       )}
 
-      {activeModal === 'armory' && snapshot && simRef.current && (
+      {/* Arma Reforger x WARDOGS Starting / Pause Menu over Live 3D Proving Ground */}
+      {activeOverlay === 'menu' && snapshot && (
+        <StartMenuOverlay
+          snapshot={snapshot}
+          backendLabel={backendLabel}
+          hasDeployed={hasDeployed}
+          isFullscreen={isFullscreen}
+          deviceStatus={deviceStatus}
+          onDeploy={deployToRange}
+          onOpenArmory={() => {
+            audioRef.current?.unlock();
+            audioRef.current?.playFoleyCue('ui_click');
+            setOverlay('armory');
+          }}
+          onOpenSettings={() => {
+            audioRef.current?.unlock();
+            audioRef.current?.playFoleyCue('ui_click');
+            setOverlay('settings');
+          }}
+          onOpenDope={() => {
+            audioRef.current?.unlock();
+            audioRef.current?.playFoleyCue('ui_click');
+            setOverlay('dope');
+          }}
+          onOpenUE58={() => {
+            audioRef.current?.unlock();
+            audioRef.current?.playFoleyCue('ui_click');
+            setOverlay('ue58');
+          }}
+          onSelectSector={(sectorId) => {
+            audioRef.current?.unlock();
+            audioRef.current?.playFoleyCue('ui_click');
+            simRef.current?.setSector(sectorId);
+            setSnapshot(simRef.current!.getSnapshot());
+            pushFeed(`Loaded sector: ${sectorId}`, 'info');
+          }}
+          onToggleFullscreen={toggleFullscreen}
+        />
+      )}
+
+      {/* Full Settings, Audio Mixer, Rebindable Keybinds, Gamepad & Touch Customizer */}
+      {activeOverlay === 'settings' && (
+        <SettingsModal
+          settings={settings}
+          onChange={applySettingsLive}
+          onResetDefaults={() => applySettingsLive(structuredClone(DEFAULT_USER_SETTINGS))}
+          onClose={() => setOverlay(hasDeployed ? 'none' : 'menu')}
+          deviceStatus={deviceStatus}
+          isFullscreen={isFullscreen}
+          onToggleFullscreen={toggleFullscreen}
+        />
+      )}
+
+      {/* Armory, Roles, Live Atmosphere & TCCC Trauma Drills */}
+      {activeOverlay === 'armory' && snapshot && simRef.current && (
         <ArmoryModal
           snapshot={snapshot}
           onSelectRole={(roleId) => {
@@ -297,19 +499,23 @@ export const GameViewport: React.FC = () => {
             setSnapshot(simRef.current!.getSnapshot());
             pushFeed('Operator healed & standard kit resupplied.', 'info');
           }}
-          onClose={() => openModal('none')}
+          onClose={() => setOverlay(hasDeployed ? 'none' : 'menu')}
         />
       )}
 
-      {activeModal === 'dope' && snapshot && simRef.current && (
+      {/* Live RK4 Ballistics DOPE Card */}
+      {activeOverlay === 'dope' && snapshot && simRef.current && (
         <DopeCardModal
           dope={simRef.current.getCurrentDopeTable()}
           snapshot={snapshot}
-          onClose={() => openModal('none')}
+          onClose={() => setOverlay(hasDeployed ? 'none' : 'menu')}
         />
       )}
 
-      {activeModal === 'ue58' && <UE58ExportModal onClose={() => openModal('none')} />}
+      {/* UE 5.8 Export Studio & Realism Verification Lab */}
+      {activeOverlay === 'ue58' && (
+        <UE58ExportModal onClose={() => setOverlay(hasDeployed ? 'none' : 'menu')} />
+      )}
     </div>
   );
 };

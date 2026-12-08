@@ -2,6 +2,16 @@
 
 :root {
   color-scheme: dark;
+  --mil-void: #0b0e11;
+  --mil-surface: #12161b;
+  --mil-elevated: #181d23;
+  --mil-olive: #5a6b48;
+  --mil-olive-bright: #73885c;
+  --mil-olive-dim: #39442e;
+  --mil-bone: #e6e8e3;
+  --mil-muted: #9aa396;
+  --mil-amber: #d99b26;
+  --mil-crimson: #c53030;
 }
 
 html,
@@ -11,22 +21,192 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background-color: #090d11;
+  background-color: var(--mil-void);
+  color: var(--mil-bone);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.hud-panel {
-  background: rgba(10, 15, 20, 0.78);
-  border: 1px solid rgba(148, 163, 184, 0.22);
+/* ============================================================================
+   Arma Reforger x WARDOGS Industrial Tactical Panel Primitives
+   ============================================================================ */
+
+.hud-panel,
+.mil-panel {
+  background: rgba(11, 14, 17, 0.84);
+  border: 1px solid rgba(230, 232, 227, 0.14);
   backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
+
+.mil-panel-solid {
+  background: #0b0e11;
+  border: 1px solid rgba(230, 232, 227, 0.16);
+}
+
+.mil-panel-olive {
+  background: rgba(24, 30, 21, 0.88);
+  border: 1px solid rgba(90, 107, 72, 0.55);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.mil-border {
+  border: 1px solid rgba(230, 232, 227, 0.15);
+}
+
+.mil-border-olive {
+  border: 1px solid rgba(90, 107, 72, 0.58);
+}
+
+/* Sharp 4-corner military reticle brackets using zero-layout-impact gradients */
+.mil-bracket {
+  position: relative;
+}
+
+.mil-bracket::after {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  inset: -1px;
+  background:
+    linear-gradient(to right, rgba(230, 232, 227, 0.55) 1px, transparent 1px) 0 0 / 8px 8px no-repeat,
+    linear-gradient(to bottom, rgba(230, 232, 227, 0.55) 1px, transparent 1px) 0 0 / 8px 8px no-repeat,
+    linear-gradient(to left, rgba(230, 232, 227, 0.55) 1px, transparent 1px) 100% 0 / 8px 8px no-repeat,
+    linear-gradient(to bottom, rgba(230, 232, 227, 0.55) 1px, transparent 1px) 100% 0 / 8px 8px no-repeat,
+    linear-gradient(to right, rgba(230, 232, 227, 0.55) 1px, transparent 1px) 0 100% / 8px 8px no-repeat,
+    linear-gradient(to top, rgba(230, 232, 227, 0.55) 1px, transparent 1px) 0 100% / 8px 8px no-repeat,
+    linear-gradient(to left, rgba(230, 232, 227, 0.55) 1px, transparent 1px) 100% 100% / 8px 8px no-repeat,
+    linear-gradient(to top, rgba(230, 232, 227, 0.55) 1px, transparent 1px) 100% 100% / 8px 8px no-repeat;
+}
+
+.mil-bracket-amber::after {
+  background:
+    linear-gradient(to right, rgba(217, 155, 38, 0.78) 1px, transparent 1px) 0 0 / 8px 8px no-repeat,
+    linear-gradient(to bottom, rgba(217, 155, 38, 0.78) 1px, transparent 1px) 0 0 / 8px 8px no-repeat,
+    linear-gradient(to left, rgba(217, 155, 38, 0.78) 1px, transparent 1px) 100% 0 / 8px 8px no-repeat,
+    linear-gradient(to bottom, rgba(217, 155, 38, 0.78) 1px, transparent 1px) 100% 0 / 8px 8px no-repeat,
+    linear-gradient(to right, rgba(217, 155, 38, 0.78) 1px, transparent 1px) 0 100% / 8px 8px no-repeat,
+    linear-gradient(to top, rgba(217, 155, 38, 0.78) 1px, transparent 1px) 0 100% / 8px 8px no-repeat,
+    linear-gradient(to left, rgba(217, 155, 38, 0.78) 1px, transparent 1px) 100% 100% / 8px 8px no-repeat,
+    linear-gradient(to top, rgba(217, 155, 38, 0.78) 1px, transparent 1px) 100% 100% / 8px 8px no-repeat;
+}
+
+/* Subtle tactical map grid texture */
+.mil-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(230, 232, 227, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(230, 232, 227, 0.035) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+/* Horizontal fade mask for Enfusion-style azimuth compass ribbon */
+.compass-mask {
+  mask-image: linear-gradient(to right, transparent 0%, black 14%, black 86%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, black 14%, black 86%, transparent 100%);
+}
+
+/* ============================================================================
+   FFP Scope Optical Vignette
+   ============================================================================ */
 
 .scope-vignette {
   background: radial-gradient(
     circle at center,
-    transparent 34%,
-    rgba(2, 6, 12, 0.65) 42%,
-    rgba(2, 6, 12, 0.98) 49%,
-    #02060c 100%
+    transparent 33%,
+    rgba(6, 9, 12, 0.58) 41%,
+    rgba(4, 6, 9, 0.96) 48%,
+    #030507 100%
   );
+}
+
+/* ============================================================================
+   Custom Industrial Scrollbars & Range Sliders
+   ============================================================================ */
+
+.mil-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(90, 107, 72, 0.7) rgba(11, 14, 17, 0.8);
+}
+
+.mil-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.mil-scroll::-webkit-scrollbar-track {
+  background: rgba(11, 14, 17, 0.85);
+}
+
+.mil-scroll::-webkit-scrollbar-thumb {
+  background: rgba(90, 107, 72, 0.7);
+}
+
+.mil-scroll::-webkit-scrollbar-thumb:hover {
+  background: #d99b26;
+}
+
+.mil-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  background: #1d232a;
+  border: 1px solid rgba(230, 232, 227, 0.14);
+  outline: none;
+  cursor: pointer;
+}
+
+.mil-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 16px;
+  background: #d99b26;
+  border: 1px solid #e6e8e3;
+  cursor: pointer;
+}
+
+.mil-range::-moz-range-thumb {
+  width: 12px;
+  height: 16px;
+  border-radius: 0;
+  background: #d99b26;
+  border: 1px solid #e6e8e3;
+  cursor: pointer;
+}
+
+/* ============================================================================
+   Mobile Touch & Safe-Area Utilities
+   ============================================================================ */
+
+.touch-zone {
+  touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.safe-inset {
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+}
+
+.safe-top {
+  top: max(0.5rem, env(safe-area-inset-top, 0px));
+}
+
+.safe-bottom {
+  bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
+}
+
+.safe-left {
+  left: max(0.5rem, env(safe-area-inset-left, 0px));
+}
+
+.safe-right {
+  right: max(0.5rem, env(safe-area-inset-right, 0px));
 }
