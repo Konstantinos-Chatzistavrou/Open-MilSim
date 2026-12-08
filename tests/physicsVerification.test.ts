@@ -36,6 +36,9 @@ describe('Layer 2: External-Reference Physics Verification & Bug Regressions', (
       armorId: 'nij_rf2',
       armorIntegrity: 90,
       maxArmorIntegrity: 90,
+      bloodMl: 5000,
+      arterialBleeds: 0,
+      venousBleeds: 0,
       zones: { head: 35, thorax: 85, abdomen: 70, arms: 60, legs: 65 },
       maxZones: { head: 35, thorax: 85, abdomen: 70, arms: 60, legs: 65 },
       alive: true,
@@ -93,7 +96,7 @@ describe('Layer 2: External-Reference Physics Verification & Bug Regressions', (
     expect(fromUE58Position(right5m)).toEqual({ x: 5, y: 2, z: -10 });
   });
 
-  it('SimulationWorld runs deterministically and UE 5.8 codegen exports all 11 artifacts', () => {
+  it('SimulationWorld runs deterministically and UE 5.8 codegen exports all 13 artifacts', () => {
     const sim = new SimulationWorld('thessalia_range', 'role_rifleman');
     const snap = sim.getSnapshot();
     expect(snap.targets.length).toBe(15);
@@ -101,7 +104,7 @@ describe('Layer 2: External-Reference Physics Verification & Bug Regressions', (
     expect(snap.physiology.bloodMl).toBe(5000);
 
     const artifacts = buildAllUE58Artifacts();
-    expect(artifacts.length).toBe(12);
+    expect(artifacts.length).toBe(13);
     const dtWeaponsJson = artifacts.find((a) => a.filename === 'DT_Weapons_UE58.json');
     expect(dtWeaponsJson).toBeDefined();
     const parsed = JSON.parse(dtWeaponsJson!.content) as Array<{ Name: string }>;

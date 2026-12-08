@@ -6,6 +6,7 @@
 
 import { UE58_DATA_TABLES } from '../data';
 import type { OpenMilSimDataTables } from '../data/schemas';
+import { UGeoProjectionSubsystem } from './UGeoProjectionSubsystem';
 
 export interface UE58ExportArtifact {
   filename: string;
@@ -466,6 +467,17 @@ export function buildAllUE58Artifacts(tables: OpenMilSimDataTables = UE58_DATA_T
       category: 'cpp_header',
       description: 'UE 5.8 UActorComponent C++ header mirroring UWeaponRecoilSubsystem.ts (spring-damper biomechanics)',
       content: generateUE58WeaponRecoilHeader(),
+    },
+    {
+      filename: 'UE58_GeoReferencing_Origins.json',
+      language: 'json',
+      category: 'datatable',
+      description: '1:1 Real-World WGS84 GeoReferencing origins (OSM ODbL + SRTM/Copernicus DEM + Sentinel-2 EOX) for UE 5.8 Landscape/Cesium',
+      content: JSON.stringify(
+        tables.DT_Sectors.map((s) => JSON.parse(UGeoProjectionSubsystem.buildUE58GeoReferenceExport(s.id, s.latDeg, s.lonDeg, s.altM))),
+        null,
+        2,
+      ),
     },
     {
       filename: 'UE58_Migration_Spec.md',

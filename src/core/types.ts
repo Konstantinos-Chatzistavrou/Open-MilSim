@@ -43,6 +43,9 @@ export interface RangeTargetState {
   armorId: string;
   armorIntegrity: number;
   maxArmorIntegrity: number;
+  bloodMl: number;
+  arterialBleeds: number;
+  venousBleeds: number;
   zones: Record<'head' | 'thorax' | 'abdomen' | 'arms' | 'legs', number>;
   maxZones: Record<'head' | 'thorax' | 'abdomen' | 'arms' | 'legs', number>;
   alive: boolean;
@@ -270,7 +273,10 @@ export type SimEvent =
       energyJ: number;
       tofS: number;
       penetrated: boolean;
+      killed: boolean;
+      damageApplied: number;
       pos: Vec3;
+      impactDir: Vec3;
     }
   | { type: 'STEEL_PING'; rangeM: number; pos: Vec3 }
   | { type: 'EXPLOSION'; pos: Vec3; lethalRadiusM: number }

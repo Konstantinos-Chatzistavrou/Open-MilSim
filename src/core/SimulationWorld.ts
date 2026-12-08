@@ -36,6 +36,7 @@ import { UPhysiologySubsystem } from './UPhysiologySubsystem';
 import { URoleQualificationSubsystem } from './URoleQualificationSubsystem';
 import { UTerminalBallistics } from './UTerminalBallistics';
 import { UWeaponRecoilSubsystem } from './UWeaponRecoilSubsystem';
+import type { RealWorldDemGrid } from './UGeoProjectionSubsystem';
 import { UWorldTerrainMath } from './UWorldTerrainMath';
 
 export const FIXED_SIM_DT = 1 / 60;
@@ -198,6 +199,9 @@ export class SimulationWorld {
         armorId: s.armorId,
         armorIntegrity: armor.maxIntegrity,
         maxArmorIntegrity: armor.maxIntegrity,
+        bloodMl: 5000,
+        arterialBleeds: 0,
+        venousBleeds: 0,
         zones: { head: 35, thorax: 85, abdomen: 70, arms: 60, legs: 65 },
         maxZones: { head: 35, thorax: 85, abdomen: 70, arms: 60, legs: 65 },
         alive: true,
@@ -216,8 +220,19 @@ export class SimulationWorld {
     for (const t of this.targets) {
       t.alive = true;
       t.armorIntegrity = t.maxArmorIntegrity;
+      t.bloodMl = 5000;
+      t.arterialBleeds = 0;
+      t.venousBleeds = 0;
       t.zones = { ...t.maxZones };
       t.knockdownTimerS = 0;
+    }
+  }
+
+  public applyRealWorldDem(demGrid: RealWorldDemGrid | null): void {
+    this.terrain.setDemGrid(demGrid);
+    this.playerPos.y = this.terrain.getHeight(this.playerPos.x, this.playerPos.z);
+    for (const t of this.targets) {
+      t.position.y = this.terrain.getHeight(t.position.x, t.position.z);
     }
   }
 
@@ -236,6 +251,63 @@ export class SimulationWorld {
       terrainEta: found.terrainEta,
     });
     this.terrain = new UWorldTerrainMath(found.seed);
+    this.ballistics = new UBallisticsWorldSubsystem(this.atmo, this.terrain);
+    this.playerPos = { x: 0, y: this.terrain.getHeight(0, 4), z: 4 };
+    this.buildProvingGroundTargets();
+  }
+
+  /**
+   * Teleports the proving ground to any real-world WGS84 coordinate for 1:1 OSM + DEM
+   * replication, updating Coriolis latitude and ICAO barometric pressure from altitude.
+   */
+  public setCustomRealWorldLocation(
+    latDeg: number,
+    lonDeg: number,
+    name: string,
+    baseAltM?: number,
+  ): void {
+    const clampedLat = Math.max(-85, Math.min(85, latDeg));
+    const clampedLon = Math.max(-180, Math.min(180, lonDeg));
+    const altM = Math.max(0, Math.round(baseAltM ?? 120));
+    const seed = Math.abs(Math.round(clampedLat * 1000) * 31 + Math.round(clampedLon * 1000) * 17) || 777;
+    // ICAO standard atmosphere barometric estimate at altitude
+    const pressureHpa = Math.round(1013.25 * Math.pow(1 - 2.25577e-5 * altM, 5.25588));
+    const isColdLat = Math.abs(clampedLat) > 58;
+    const isHighAlt = altM > 1100;
+
+    this.sector = {
+      id: `custom_${clampedLat.toFixed(4)}_${clampedLon.toFixed(4)}`,
+      name: name.trim() || `Custom AO (${clampedLat.toFixed(4)}°, ${clampedLon.toFixed(4)}°)`,
+      theater: `1:1 Real-World OSM (${clampedLat.toFixed(4)}°, ${clampedLon.toFixed(4)}°)`,
+      description:
+        'Live 1:1 OpenStreetMap (ODbL 1.0) building footprints, roads, forests, Copernicus DEM elevation, and Sentinel-2 cloudless imagery.',
+      seed,
+      tempC: isColdLat ? -4 : isHighAlt ? 7 : 19,
+      rhPct: isColdLat ? 72 : 50,
+      pressureHpa,
+      altM,
+      latDeg: clampedLat,
+      lonDeg: clampedLon,
+      osmRadiusM: 480,
+      windMs: isHighAlt ? 7.5 : 4.0,
+      windAzDeg: 245,
+      terrainEta: 0.16,
+      skyHex: isColdLat ? '#94a8bc' : '#7fb1df',
+      fogHex: isColdLat ? '#adbccc' : '#9bb4c8',
+      fogDensity: isColdLat ? 0.0014 : 0.00085,
+    };
+
+    this.atmo.updateConditions({
+      tempC: this.sector.tempC,
+      rhPct: this.sector.rhPct,
+      pressureHpa: this.sector.pressureHpa,
+      altM: this.sector.altM,
+      latDeg: this.sector.latDeg,
+      windMs: this.sector.windMs,
+      windAzDeg: this.sector.windAzDeg,
+      terrainEta: this.sector.terrainEta,
+    });
+    this.terrain = new UWorldTerrainMath(this.sector.seed);
     this.ballistics = new UBallisticsWorldSubsystem(this.atmo, this.terrain);
     this.playerPos = { x: 0, y: this.terrain.getHeight(0, 4), z: 4 };
     this.buildProvingGroundTargets();
@@ -536,14 +608,41 @@ export class SimulationWorld {
       () => this.quals.recordArterialBleedTreated(events),
     );
 
-    // 11. Tick Proving Ground target auto-reset timers
+    // 11. Tick Proving Ground target hemorrhage bleed-out & auto-reset timers
     for (const t of this.targets) {
+      if (t.kind === 'anatomical' && t.alive && (t.arterialBleeds > 0 || t.venousBleeds > 0)) {
+        const bleedMlS = t.arterialBleeds * 160 + t.venousBleeds * 45;
+        t.bloodMl = Math.max(0, t.bloodMl - bleedMlS * dt);
+        if (t.bloodMl <= 2200) {
+          t.alive = false;
+          t.knockdownTimerS = t.resetAfterS;
+          events.push({
+            type: 'IMPACT_TARGET',
+            targetId: t.id,
+            targetLabel: t.label,
+            kind: t.kind,
+            zone: t.lastHitZone ?? 'abdomen',
+            rangeM: t.rangeM,
+            impactVelMs: t.lastHitVelMs,
+            energyJ: t.lastHitEnergyJ,
+            tofS: 0,
+            penetrated: true,
+            killed: true,
+            damageApplied: 0,
+            pos: { x: t.position.x, y: t.position.y + 1.0, z: t.position.z },
+            impactDir: { x: 0, y: -1, z: 0 },
+          });
+        }
+      }
       if (t.knockdownTimerS > 0) {
         t.knockdownTimerS = Math.max(0, t.knockdownTimerS - dt);
         if (t.knockdownTimerS === 0 && t.kind === 'anatomical' && !t.alive) {
           t.alive = true;
           t.zones = { ...t.maxZones };
           t.armorIntegrity = t.maxArmorIntegrity;
+          t.bloodMl = 5000;
+          t.arterialBleeds = 0;
+          t.venousBleeds = 0;
         }
       }
     }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { FIXED_SIM_DT, SimulationWorld, UBallisticsWorldSubsystem, UPhysiologySubsystem } from '../src/core';
-import type { RangeTargetState, SimInput } from '../src/core';
+import { FIXED_SIM_DT, SimulationWorld, UBallisticsWorldSubsystem, UPhysiologySubsystem, UTerminalBallistics } from '../src/core';
+import type { HitZone, RangeTargetState, SimInput } from '../src/core';
+import { DT_Ammunition, DT_Armor_NIJ010107 } from '../src/data';
 
 const IDLE_INPUT: SimInput = {
   moveX: 0,
@@ -35,6 +36,9 @@ describe('Terminal Ballistics, 5-Zone Anatomy & TCCC / ATLS Physiology Verificat
       armorId: 'nij_rf2',
       armorIntegrity: 90,
       maxArmorIntegrity: 90,
+      bloodMl: 5000,
+      arterialBleeds: 0,
+      venousBleeds: 0,
       zones: { head: 35, thorax: 85, abdomen: 70, arms: 60, legs: 65 },
       maxZones: { head: 35, thorax: 85, abdomen: 70, arms: 60, legs: 65 },
       alive: true,
@@ -114,5 +118,85 @@ describe('Terminal Ballistics, 5-Zone Anatomy & TCCC / ATLS Physiology Verificat
     const standing = UPhysiologySubsystem.computePandolfWatts(78, 20, 0, 0, 1.0);
     expect(down6).toBeGreaterThan(standing * 2.0);
     expect(down15).toBeGreaterThan(down6);
+  });
+
+  it('matches realistic forensic / IWBA shots-to-kill across calibers, armor plates, and hit zones', () => {
+    const countShotsToKill = (ammoId: string, armorId: string, zone: HitZone, impactVelMs: number): number => {
+      const ammo = DT_Ammunition[ammoId];
+      const armor = DT_Armor_NIJ010107[armorId];
+      const target: RangeTargetState = {
+        id: 'stk_test',
+        label: 'STK Dummy',
+        kind: 'anatomical',
+        rangeM: 50,
+        position: { x: 0, y: 0, z: -50 },
+        facingYawRad: 0,
+        armorId,
+        armorIntegrity: armor.maxIntegrity,
+        maxArmorIntegrity: armor.maxIntegrity,
+        bloodMl: 5000,
+        arterialBleeds: 0,
+        venousBleeds: 0,
+        zones: { head: 35, thorax: 85, abdomen: 70, arms: 60, legs: 65 },
+        maxZones: { head: 35, thorax: 85, abdomen: 70, arms: 60, legs: 65 },
+        alive: true,
+        hitCount: 0,
+        lastHitZone: null,
+        lastHitVelMs: 0,
+        lastHitEnergyJ: 0,
+        lastHitPenetrated: true,
+        knockdownTimerS: 0,
+        resetAfterS: 5,
+      };
+      let shots = 0;
+      while (target.alive && shots < 25) {
+        shots += 1;
+        UTerminalBallistics.resolveAnatomicalTargetHit(target, zone, ammo, impactVelMs, ammo.muzzleVelRefMs, 1.0, () => 0.5);
+      }
+      return shots;
+    };
+
+    // 1. Unarmored headshots: 1-shot CNS kill for EVERY centerfire cartridge
+    expect(countShotsToKill('9x19_para', 'unarmored', 'head', 350)).toBe(1);
+    expect(countShotsToKill('556x45_epr', 'unarmored', 'head', 850)).toBe(1);
+    expect(countShotsToKill('858x70_magnum', 'unarmored', 'head', 860)).toBe(1);
+
+    // 2. Unarmored thorax @ 50m: realistic FBI/IWBA hierarchy
+    const stk9mm = countShotsToKill('9x19_para', 'unarmored', 'thorax', 350);
+    const stk45 = countShotsToKill('1143x23_ball', 'unarmored', 'thorax', 248);
+    const stk556 = countShotsToKill('556x45_epr', 'unarmored', 'thorax', 850);
+    const stk762 = countShotsToKill('762x51_ball', 'unarmored', 'thorax', 805);
+    const stk338 = countShotsToKill('858x70_magnum', 'unarmored', 'thorax', 875);
+    const stk50 = countShotsToKill('127x99_ball', 'unarmored', 'thorax', 830);
+
+    expect(stk9mm).toBeGreaterThanOrEqual(3);
+    expect(stk9mm).toBeLessThanOrEqual(4);
+    expect(stk45).toBeGreaterThanOrEqual(2);
+    expect(stk45).toBeLessThanOrEqual(3);
+    expect(stk556).toBe(2);
+    expect(stk762).toBeLessThanOrEqual(2);
+    expect(stk338).toBe(1);
+    expect(stk50).toBe(1);
+
+    // 3. NIJ RF2 Armored Thorax @ 50m: 9mm stopped (many shots), 5.56 EPR breaks plate (4-7 shots), 6.8 HP pierces (1-2), .50 BMG 1-shot
+    expect(countShotsToKill('9x19_para', 'nij_rf2', 'thorax', 350)).toBeGreaterThanOrEqual(8);
+    const stk556VsRf2 = countShotsToKill('556x45_epr', 'nij_rf2', 'thorax', 850);
+    expect(stk556VsRf2).toBeGreaterThanOrEqual(4);
+    expect(stk556VsRf2).toBeLessThanOrEqual(7);
+    expect(countShotsToKill('68x51_hp', 'nij_rf2', 'thorax', 880)).toBeLessThanOrEqual(2);
+    expect(countShotsToKill('127x99_ball', 'nij_rf2', 'thorax', 830)).toBe(1);
+
+    // 4. NIJ RF3 Ceramic vs .338 Magnum (2 shots: 1st fractures brittle ceramic, 2nd kills) vs 12.7x99mm (1 shot)
+    expect(countShotsToKill('858x70_magnum', 'nij_rf3', 'thorax', 875)).toBe(2);
+    expect(countShotsToKill('127x99_ball', 'nij_rf3', 'thorax', 830)).toBe(1);
+
+    // 5. Exposed Abdomen below RF2 plate: 5.56 EPR kills in 2 shots!
+    expect(countShotsToKill('556x45_epr', 'nij_rf2', 'abdomen', 850)).toBe(2);
+
+    // 6. Extremities (legs/arms): 5.56 never 1-shots legs (takes 3-6 hits), while 12.7x99mm destroys limbs in 1 hit
+    const stk556Legs = countShotsToKill('556x45_epr', 'unarmored', 'legs', 850);
+    expect(stk556Legs).toBeGreaterThanOrEqual(3);
+    expect(stk556Legs).toBeLessThanOrEqual(6);
+    expect(countShotsToKill('127x99_ball', 'unarmored', 'legs', 830)).toBe(1);
   });
 });

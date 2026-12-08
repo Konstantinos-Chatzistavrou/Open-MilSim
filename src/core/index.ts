@@ -1,5 +1,6 @@
 export * from './types';
 export * from './coordinates';
+export * from './UGeoProjectionSubsystem';
 export * from './dragTables';
 export * from './UAtmosphericSubsystem';
 export * from './UWorldTerrainMath';

@@ -80,6 +80,19 @@ export class UTerminalBallistics {
     };
   }
 
+  /**
+   * Forensic / IWBA (Fackler) Wound Ballistics & Shots-To-Kill Solver:
+   *  - Head (CNS): any penetrating centerfire round (or buckshot >= 280 J) is 1-shot lethal
+   *  - Thorax (85 cap):
+   *      * 9x19mm (~535 J): 3-4 hits unarmored, stopped by NIJ HG1+ (BABT only)
+   *      * .45 ACP (~485 J, wider cavity): 2-3 hits unarmored
+   *      * 5.56 EPR (~1610 J, fragments >1100 J): 2 hits unarmored (<200m), 3 hits >350m
+   *      * 7.62x51 / 6.8x51 (~3300-3650 J): 1-2 hits unarmored (1 hit <150m vital disruption)
+   *      * .338 Magnum / 12.7x99mm (>6500 J): 1-shot instant lethal thorax/abdomen
+   *  - Abdomen (70 cap, exposed below NIJ plate carrier!): lethal when <= 0
+   *  - Arms / Legs: realistic extremity trauma + femoral/brachial arterial bleed-out
+   *    (never 1-shot kills with rifles/pistols; catastrophic 12.7x99mm / 40mm / 85mm can incapacitate)
+   */
   public static resolveAnatomicalTargetHit(
     target: RangeTargetState,
     zone: HitZone,
@@ -87,11 +100,11 @@ export class UTerminalBallistics {
     impactVelMs: number,
     refMuzzleVelMs: number,
     cosObliquity = 1.0,
+    rng: () => number = Math.random,
   ): TargetHitResolution {
     const kineticEnergyJ = 0.5 * ammo.massKg * impactVelMs * impactVelMs;
     const fragmented =
       ammo.fragmentationEnergyThresholdJ > 0 && kineticEnergyJ >= ammo.fragmentationEnergyThresholdJ;
-    const fragBonus = fragmented ? 1.25 : 1.0;
 
     let penetrated = true;
     let damageMultiplier = 1.0;
@@ -111,21 +124,89 @@ export class UTerminalBallistics {
       damageMultiplier = armorRes.damageMultiplier;
     }
 
+    // Physical temporary + permanent wound cavity scaling:
+    // Combines base tissue crush (caliber/mass) with kinetic energy & fragmentation yaw bonus
+    const velRatio = Math.min(1.15, Math.max(0.22, impactVelMs / Math.max(1, refMuzzleVelMs)));
+    const fragBonus = fragmented ? 1.24 : 1.0;
+
+    // Realistic caliber wound-channel calibration against FBI/IWBA data
+    let tissueTrauma = ammo.baseDamage * Math.pow(velRatio, 1.15) * fragBonus;
+    if (ammo.penNIJ === 'HG1' && ammo.caliberMm < 10) {
+      // 9x19mm FMJ: narrower permanent crush cavity (~28-31 trauma -> 3 shots unarmored thorax)
+      tissueTrauma *= 0.80;
+    } else if (ammo.penNIJ === 'HG2') {
+      // 4.6x30 / 5.7x28 small-bore PDW: deep pen, narrow wound channel (~26-29 -> 3-4 shots thorax)
+      tissueTrauma *= 0.82;
+    } else if (ammo.penNIJ === 'HG1' && ammo.caliberMm >= 10) {
+      // .45 ACP 230gr: wider permanent crush channel (~37 -> 2-3 shots thorax)
+      tissueTrauma *= 0.84;
+    } else if (ammo.id === '556x45_epr' || ammo.id === '545x39_7n6') {
+      // 5.56/5.45 intermediate rifles: ~52-58 trauma w/ fragmentation -> 2 clean thorax shots
+      tissueTrauma *= 0.86;
+    } else if (ammo.id === '762x39_ps') {
+      // 7.62x39 PS: ~58-62 -> 2 clean thorax shots
+      tissueTrauma *= 0.90;
+    } else if (ammo.id === '762x51_ball' || ammo.id === '762x54r_sniper' || ammo.id === '68x51_hp') {
+      // Full-power battle rifle / high-pressure 6.8: >= 86 at close/mid range (1 shot unarmored thorax!)
+      tissueTrauma *= 0.96;
+    }
+
     const zoneScale: Record<HitZone, number> = {
-      head: 2.4,
+      head: 3.2, // Any penetrating centerfire headshot destroys CNS (35 cap) in 1 hit
       thorax: 1.0,
-      abdomen: 0.92,
-      arms: 0.55,
-      legs: 0.65,
+      abdomen: 0.88, // Exposed below NIJ plates -> ~2 hits 5.56, 3 hits 9mm, 1 hit .338/12.7
+      arms: 0.42,
+      legs: 0.48,
       steel: 1.0,
     };
 
-    const velRatio = Math.min(1.2, Math.max(0.2, impactVelMs / Math.max(1, refMuzzleVelMs)));
-    const damageApplied = ammo.baseDamage * velRatio * fragBonus * damageMultiplier * zoneScale[zone];
+    const damageApplied = tissueTrauma * damageMultiplier * zoneScale[zone];
 
     if (zone !== 'steel') {
-      target.zones[zone] = Math.max(0, target.zones[zone] - damageApplied);
-      if (target.zones.head <= 0 || target.zones.thorax <= 0) {
+      const prevZoneHp = target.zones[zone];
+      target.zones[zone] = Math.max(0, prevZoneHp - damageApplied);
+
+      if (penetrated) {
+        // Immediate blood volume loss + arterial/venous bleed induction (real ATLS shock)
+        const instantBloodLoss =
+          zone === 'thorax'
+            ? damageApplied * 14
+            : zone === 'abdomen'
+              ? damageApplied * 15
+              : zone === 'legs'
+                ? damageApplied * 13
+                : damageApplied * 9;
+        target.bloodMl = Math.max(0, target.bloodMl - instantBloodLoss);
+
+        // Overflow extremity trauma (repeated hits on destroyed limb -> systemic hemorrhagic shock)
+        if (prevZoneHp <= 0 && (zone === 'arms' || zone === 'legs')) {
+          target.bloodMl = Math.max(0, target.bloodMl - damageApplied * 26);
+        }
+
+        const zoneArterialMult = zone === 'legs' || zone === 'thorax' || zone === 'abdomen' ? 1.15 : 0.85;
+        if (rng() < ammo.arterialChance * zoneArterialMult) {
+          target.arterialBleeds = Math.min(3, target.arterialBleeds + 1);
+        } else if (rng() < ammo.venousChance) {
+          target.venousBleeds = Math.min(3, target.venousBleeds + 1);
+        }
+
+        // Catastrophic anti-materiel / explosive limb shock (> 6000 J destroys limb + neurogenic shock)
+        if (kineticEnergyJ >= 9000 && (zone === 'arms' || zone === 'legs')) {
+          target.bloodMl = Math.min(target.bloodMl, 2100);
+        }
+      }
+
+      // Lethal incapacitation conditions:
+      // 1. CNS destruction (head <= 0)
+      // 2. Vital thoracic cavity destruction (thorax <= 0)
+      // 3. Severe abdominal / pelvic cavity destruction (abdomen <= 0)
+      // 4. ATLS Class IV lethal exsanguination (bloodMl <= 2200 mL)
+      if (
+        target.zones.head <= 0 ||
+        target.zones.thorax <= 0 ||
+        target.zones.abdomen <= 0 ||
+        target.bloodMl <= 2200
+      ) {
         target.alive = false;
         target.knockdownTimerS = target.resetAfterS;
       }

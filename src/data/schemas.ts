@@ -103,6 +103,8 @@ export interface SectorSpec {
   readonly description: string;
   readonly seed: number;
   readonly latDeg: number;
+  readonly lonDeg: number;
+  readonly osmRadiusM: number;
   readonly altM: number;
   readonly tempC: number;
   readonly rhPct: number;

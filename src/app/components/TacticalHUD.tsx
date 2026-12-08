@@ -18,11 +18,31 @@ import { DT_Medical } from '@/data';
 import { DEFAULT_USER_SETTINGS, type UserSettings } from '@/engine/UserSettings';
 import type { InputDeviceStatus } from './StartMenuOverlay';
 
+export interface HitMarkerState {
+  id: number;
+  kind: 'steel' | 'armor' | 'flesh' | 'kill' | 'headshot';
+}
+
+export interface KillConfirmationBanner {
+  id: number;
+  targetLabel: string;
+  zone: string;
+  rangeM: number;
+  impactVelMs: number;
+  energyJ: number;
+  tofS: number;
+  headshot: boolean;
+  totalKills: number;
+}
+
 export interface TacticalHUDProps {
   snapshot: SimSnapshot;
   backendLabel: string;
   pointerLocked: boolean;
   feedMessages: Array<{ id: number; text: string; tone: 'info' | 'hit' | 'warn' | 'qual' }>;
+  hitMarker?: HitMarkerState | null;
+  killBanner?: KillConfirmationBanner | null;
+  confirmedKills?: number;
   settings?: UserSettings;
   isFullscreen?: boolean;
   deviceStatus?: InputDeviceStatus;
@@ -81,6 +101,9 @@ export const TacticalHUD: React.FC<TacticalHUDProps> = ({
   backendLabel,
   pointerLocked,
   feedMessages,
+  hitMarker,
+  killBanner,
+  confirmedKills = 0,
   settings,
   isFullscreen: isFullscreenProp,
   deviceStatus,
@@ -163,7 +186,7 @@ export const TacticalHUD: React.FC<TacticalHUDProps> = ({
       {/* =================================================================== */}
       {isScoped && (
         <div
-          className="scope-vignette fixed inset-0 flex items-center justify-center transition-transform duration-75"
+          className="scope-vignette fixed -inset-12 flex items-center justify-center transition-transform duration-75"
           style={{
             transform: `translate(${Math.max(-28, Math.min(28, player.handling.eyeBoxShiftX))}px, ${Math.max(
               -28,
@@ -171,14 +194,16 @@ export const TacticalHUD: React.FC<TacticalHUDProps> = ({
             )}px)`,
           }}
         >
-          <svg viewBox="0 0 600 600" className="h-[78vmin] w-[78vmin] opacity-92">
-            <circle cx="300" cy="300" r="268" fill="none" stroke="rgba(11,14,17,0.95)" strokeWidth="7" />
-            <line x1="35" y1="300" x2="275" y2="300" stroke="#0b0e11" strokeWidth="1.5" />
-            <line x1="325" y1="300" x2="565" y2="300" stroke="#0b0e11" strokeWidth="1.5" />
-            <line x1="300" y1="35" x2="300" y2="275" stroke="#0b0e11" strokeWidth="1.5" />
-            <line x1="300" y1="325" x2="300" y2="565" stroke="#0b0e11" strokeWidth="1.5" />
+          <svg viewBox="0 0 600 600" className="h-[80vmin] w-[80vmin] opacity-95">
+            <circle cx="300" cy="300" r="286" fill="none" stroke="#06080a" strokeWidth="14" />
+            <circle cx="300" cy="300" r="278" fill="none" stroke="rgba(148,163,184,0.18)" strokeWidth="1.2" />
+            <line x1="22" y1="300" x2="275" y2="300" stroke="#0b0e11" strokeWidth="1.6" />
+            <line x1="325" y1="300" x2="578" y2="300" stroke="#0b0e11" strokeWidth="1.6" />
+            <line x1="300" y1="22" x2="300" y2="275" stroke="#0b0e11" strokeWidth="1.6" />
+            <line x1="300" y1="325" x2="300" y2="578" stroke="#0b0e11" strokeWidth="1.6" />
             <line x1="275" y1="300" x2="325" y2="300" stroke="#ef4444" strokeWidth="1.15" />
             <line x1="300" y1="275" x2="300" y2="325" stroke="#ef4444" strokeWidth="1.15" />
+            <circle cx="300" cy="300" r="2" fill="#ef4444" />
             {/* FFP Christmas-Tree Windage & Elevation Holdover Dots */}
             {[1, 2, 3, 4, 5].map((m) => (
               <g key={`tree-${m}`}>
@@ -203,7 +228,7 @@ export const TacticalHUD: React.FC<TacticalHUDProps> = ({
               </g>
             ))}
           </svg>
-          <div className="fixed bottom-[15%] border border-[#d99b26]/40 bg-[#0b0e11]/88 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[#d99b26] tabular-nums">
+          <div className="fixed bottom-[16%] border border-[#d99b26]/40 bg-[#0b0e11]/88 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[#d99b26] tabular-nums">
             {optic.name} · ZERO {weapon.zeroDistM}M ({weapon.zeroPitchMil.toFixed(2)} MIL)
             {player.holdingBreath && ' · APNEA HOLD'}
           </div>
@@ -211,12 +236,19 @@ export const TacticalHUD: React.FC<TacticalHUDProps> = ({
       )}
 
       {/* =================================================================== */}
-      {/* Non-Scoped Minimal Center Reticle                                   */}
+      {/* Non-Scoped Minimal Center Reticle (EOTech Holo Ring when 1x ADS)    */}
       {/* =================================================================== */}
       {!isScoped && (
         <div className="fixed inset-0 flex items-center justify-center">
           {player.ads ? (
-            <div className="h-1.5 w-1.5 rounded-full bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.85)]" />
+            <svg viewBox="0 0 64 64" className="h-10 w-10">
+              <circle cx="32" cy="32" r="14" fill="none" stroke="#ef4444" strokeWidth="1.25" opacity="0.82" />
+              <line x1="32" y1="14" x2="32" y2="19" stroke="#ef4444" strokeWidth="1.25" opacity="0.85" />
+              <line x1="32" y1="45" x2="32" y2="50" stroke="#ef4444" strokeWidth="1.25" opacity="0.85" />
+              <line x1="14" y1="32" x2="19" y2="32" stroke="#ef4444" strokeWidth="1.25" opacity="0.85" />
+              <line x1="45" y1="32" x2="50" y2="32" stroke="#ef4444" strokeWidth="1.25" opacity="0.85" />
+              <circle cx="32" cy="32" r="1.5" fill="#ef4444" />
+            </svg>
           ) : (
             <div className="relative h-5 w-5 opacity-55">
               <span className="absolute left-1/2 top-0 h-1.5 w-[1px] -translate-x-1/2 bg-[#e6e8e3]" />
@@ -225,6 +257,89 @@ export const TacticalHUD: React.FC<TacticalHUDProps> = ({
               <span className="absolute right-0 top-1/2 h-[1px] w-1.5 -translate-y-1/2 bg-[#e6e8e3]" />
             </div>
           )}
+        </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* Visceral Reticle Hitmarker Flash (Armor/Steel vs Flesh vs Kill)     */}
+      {/* =================================================================== */}
+      {hitMarker && (
+        <div key={hitMarker.id} className="fixed inset-0 z-20 flex items-center justify-center">
+          <svg
+            viewBox="0 0 64 64"
+            className={
+              hitMarker.kind === 'headshot' || hitMarker.kind === 'kill'
+                ? 'h-14 w-14 animate-ping'
+                : 'h-10 w-10'
+            }
+            style={{ animationDuration: '240ms', animationIterationCount: 1 }}
+          >
+            {(() => {
+              const col =
+                hitMarker.kind === 'headshot'
+                  ? '#ef4444'
+                  : hitMarker.kind === 'kill'
+                    ? '#dc2626'
+                    : hitMarker.kind === 'flesh'
+                      ? '#f87171'
+                      : hitMarker.kind === 'steel'
+                        ? '#f59e0b'
+                        : '#7dd3fc';
+              const w = hitMarker.kind === 'headshot' || hitMarker.kind === 'kill' ? 2.6 : 1.8;
+              return (
+                <>
+                  <line x1="16" y1="16" x2="25" y2="25" stroke={col} strokeWidth={w} strokeLinecap="square" />
+                  <line x1="48" y1="16" x2="39" y2="25" stroke={col} strokeWidth={w} strokeLinecap="square" />
+                  <line x1="16" y1="48" x2="25" y2="39" stroke={col} strokeWidth={w} strokeLinecap="square" />
+                  <line x1="48" y1="48" x2="39" y2="39" stroke={col} strokeWidth={w} strokeLinecap="square" />
+                  {(hitMarker.kind === 'headshot' || hitMarker.kind === 'kill') && (
+                    <circle cx="32" cy="32" r="20" fill="none" stroke={col} strokeWidth="1.2" opacity="0.65" />
+                  )}
+                </>
+              );
+            })()}
+          </svg>
+        </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* Rewarding WARDOGS / Hell-Let-Loose Tactical Kill Confirmation       */}
+      {/* =================================================================== */}
+      {killBanner && (
+        <div
+          key={killBanner.id}
+          className="fixed left-1/2 top-[76px] z-20 w-[min(90vw,360px)] -translate-x-1/2 sm:top-[84px]"
+        >
+          <div
+            className={`mil-panel px-3.5 py-2 text-center shadow-2xl ${
+              killBanner.headshot
+                ? 'border-l-2 border-r-2 border-[#ef4444] bg-[#1a0a0c]/92'
+                : 'border-l-2 border-r-2 border-[#d99b26] bg-[#121417]/90'
+            }`}
+          >
+            <div className="flex items-center justify-center gap-2 text-[11px] font-bold uppercase tracking-[0.22em]">
+              <span className={killBanner.headshot ? 'text-red-400' : 'text-[#d99b26]'}>
+                {killBanner.headshot ? 'HEADSHOT // NEUTRALIZED' : 'TARGET NEUTRALIZED'}
+              </span>
+              <span className="border border-white/15 bg-black/40 px-1.5 py-0.5 text-[9px] text-[#e6e8e3] tabular-nums">
+                #{killBanner.totalKills}
+              </span>
+            </div>
+            <div className="mt-0.5 truncate text-[10px] font-semibold text-[#e6e8e3]">
+              {killBanner.targetLabel}
+            </div>
+            <div className="mt-1 flex items-center justify-center gap-2.5 text-[9px] uppercase tracking-[0.12em] text-[#9aa396] tabular-nums">
+              <span className="text-[#d99b26] font-bold">{killBanner.rangeM}M</span>
+              <span>·</span>
+              <span className="text-red-300 font-bold">{killBanner.zone}</span>
+              <span>·</span>
+              <span>{Math.round(killBanner.impactVelMs)} m/s</span>
+              <span>·</span>
+              <span>{Math.round(killBanner.energyJ)} J</span>
+              <span>·</span>
+              <span>{killBanner.tofS.toFixed(2)}s</span>
+            </div>
+          </div>
         </div>
       )}
 
@@ -398,6 +513,11 @@ export const TacticalHUD: React.FC<TacticalHUDProps> = ({
           {!minimalHud && (
             <span className="hidden md:inline text-[#9aa396]">
               · {atmosphere.tempC.toFixed(0)}°C · {atmosphere.pressureHpa.toFixed(0)}hPa
+            </span>
+          )}
+          {confirmedKills > 0 && (
+            <span className="border-l border-[#e6e8e3]/20 pl-2 font-bold text-red-400">
+              KILLS {confirmedKills}
             </span>
           )}
         </div>

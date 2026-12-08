@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FIXED_SIM_DT, SimulationWorld } from '@/core';
-import type { AtmosphereConfig, SimEvent, SimSnapshot } from '@/core';
+import type { AtmosphereConfig, RealWorldMapPayload, SimEvent, SimSnapshot } from '@/core';
 import {
   AcousticAudioEngine,
   createWebGPURenderer,
@@ -19,7 +19,7 @@ import { DopeCardModal } from './DopeCardModal';
 import { MobileTouchControls } from './MobileTouchControls';
 import { SettingsModal } from './SettingsModal';
 import { StartMenuOverlay, type InputDeviceStatus } from './StartMenuOverlay';
-import { TacticalHUD } from './TacticalHUD';
+import { TacticalHUD, type HitMarkerState, type KillConfirmationBanner } from './TacticalHUD';
 import { UE58ExportModal } from './UE58ExportModal';
 
 interface FeedMsg {
@@ -55,11 +55,104 @@ export const GameViewport: React.FC = () => {
     gamepadName: null,
   });
   const [feedMessages, setFeedMessages] = useState<FeedMsg[]>([]);
+  const [hitMarker, setHitMarker] = useState<HitMarkerState | null>(null);
+  const [killBanner, setKillBanner] = useState<KillConfirmationBanner | null>(null);
+  const [confirmedKills, setConfirmedKills] = useState(0);
+  const [osmStatus, setOsmStatus] = useState('INITIALIZING 1:1 OSM + COPERNICUS DEM...');
+  const confirmedKillsRef = useRef(0);
+  const geoReqGenRef = useRef(0);
+  const pendingGeoPayloadRef = useRef<RealWorldMapPayload | null>(null);
+  const hitMarkerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const killBannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const pushFeed = useCallback((text: string, tone: FeedMsg['tone'] = 'info') => {
     const id = feedIdRef.current++;
     setFeedMessages((prev) => [...prev.slice(-8), { id, text, tone }]);
   }, []);
+
+  const loadRealWorldSectorData = useCallback(
+    async (latDeg: number, lonDeg: number, radiusM: number, sectorId: string, name: string) => {
+      const reqGen = ++geoReqGenRef.current;
+      setOsmStatus(`STREAMING 1:1 OSM + DEM (${latDeg.toFixed(3)}°N, ${lonDeg.toFixed(3)}°E)...`);
+      try {
+        const qs = new URLSearchParams({
+          lat: String(latDeg),
+          lon: String(lonDeg),
+          radius: String(radiusM),
+          sectorId,
+          name,
+        });
+        const res = await fetch(`/api/geodata?${qs.toString()}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const payload = (await res.json()) as RealWorldMapPayload;
+        if (reqGen !== geoReqGenRef.current) return;
+
+        pendingGeoPayloadRef.current = payload;
+        if (simRef.current) {
+          simRef.current.applyRealWorldDem(payload.demGrid);
+          const nextSnap = simRef.current.getSnapshot();
+          setSnapshot(nextSnap);
+          if (sceneRef.current) {
+            sceneRef.current.applyRealWorldMap(payload, nextSnap, settingsRef.current.graphics.quality);
+            pendingGeoPayloadRef.current = null;
+          }
+        }
+        const sourceTag = payload.fetchedFromLiveOsm ? '1:1 OSM LIVE' : '1:1 OSM REGIONAL';
+        const demElev = payload.demGrid ? `${Math.round(payload.demGrid.baseElevationM)}m DEM` : 'PROCEDURAL DEM';
+        setOsmStatus(
+          `${sourceTag} · ${payload.buildings.length} BLDGS · ${payload.roads.length} ROADS · ${demElev}`,
+        );
+        pushFeed(
+          `Loaded ${sourceTag}: ${payload.buildings.length} real buildings, ${payload.roads.length} roads, ${demElev}.`,
+          'info',
+        );
+      } catch {
+        if (reqGen !== geoReqGenRef.current) return;
+        setOsmStatus('1:1 OSM OFFLINE · PROCEDURAL TERRAIN ACTIVE');
+      }
+    },
+    [pushFeed],
+  );
+
+  const handleSelectSector = useCallback(
+    (sectorId: string) => {
+      audioRef.current?.unlock();
+      audioRef.current?.playFoleyCue('ui_click');
+      if (!simRef.current) return;
+      simRef.current.setSector(sectorId);
+      const snap = simRef.current.getSnapshot();
+      setSnapshot(snap);
+      pushFeed(`Loaded sector: ${snap.sector.name}`, 'info');
+      void loadRealWorldSectorData(
+        snap.sector.latDeg,
+        snap.sector.lonDeg,
+        snap.sector.osmRadiusM ?? 480,
+        snap.sector.id,
+        snap.sector.name,
+      );
+    },
+    [loadRealWorldSectorData, pushFeed],
+  );
+
+  const handleLoadCustomCoords = useCallback(
+    (latDeg: number, lonDeg: number, label: string) => {
+      audioRef.current?.unlock();
+      audioRef.current?.playFoleyCue('ui_click');
+      if (!simRef.current) return;
+      simRef.current.setCustomRealWorldLocation(latDeg, lonDeg, label);
+      const snap = simRef.current.getSnapshot();
+      setSnapshot(snap);
+      pushFeed(`Teleporting 1:1 Proving Ground to ${latDeg.toFixed(4)}°N, ${lonDeg.toFixed(4)}°E...`, 'info');
+      void loadRealWorldSectorData(
+        snap.sector.latDeg,
+        snap.sector.lonDeg,
+        snap.sector.osmRadiusM ?? 480,
+        snap.sector.id,
+        snap.sector.name,
+      );
+    },
+    [loadRealWorldSectorData, pushFeed],
+  );
 
   const setOverlay = useCallback((next: ActiveOverlay) => {
     activeOverlayRef.current = next;
@@ -150,6 +243,13 @@ export const GameViewport: React.FC = () => {
 
     const initialSnap = sim.getSnapshot();
     setSnapshot(initialSnap);
+    void loadRealWorldSectorData(
+      initialSnap.sector.latDeg,
+      initialSnap.sector.lonDeg,
+      initialSnap.sector.osmRadiusM ?? 480,
+      initialSnap.sector.id,
+      initialSnap.sector.name,
+    );
 
     let disposed = false;
     let rafId = 0;
@@ -178,6 +278,15 @@ export const GameViewport: React.FC = () => {
         sceneView.setWeatherParticlesEnabled(loaded.graphics.weatherParticles);
         sceneView.setMenuCameraMode(activeOverlayRef.current === 'menu');
         sceneRef.current = sceneView;
+
+        if (pendingGeoPayloadRef.current) {
+          sceneView.applyRealWorldMap(
+            pendingGeoPayloadRef.current,
+            sim.getSnapshot(),
+            settingsRef.current.graphics.quality,
+          );
+          pendingGeoPayloadRef.current = null;
+        }
 
         let lastTimeMs = performance.now();
         let accumulator = 0;
@@ -250,10 +359,48 @@ export const GameViewport: React.FC = () => {
             input.triggerHapticsForEvents(frameEvents, snap.weapon.recoilEnergyJ);
             for (const ev of frameEvents) {
               if (ev.type === 'IMPACT_TARGET') {
-                pushFeed(
-                  `HIT ${ev.targetLabel} [${ev.zone.toUpperCase()}] @ ${ev.rangeM}m · ${ev.impactVelMs.toFixed(0)} m/s`,
-                  'hit',
-                );
+                // Trigger crisp reticle hitmarker flash
+                const markerKind: HitMarkerState['kind'] = ev.killed
+                  ? ev.zone === 'head'
+                    ? 'headshot'
+                    : 'kill'
+                  : ev.zone === 'steel'
+                    ? 'steel'
+                    : ev.penetrated
+                      ? 'flesh'
+                      : 'armor';
+                const markerId = feedIdRef.current++;
+                setHitMarker({ id: markerId, kind: markerKind });
+                if (hitMarkerTimerRef.current) clearTimeout(hitMarkerTimerRef.current);
+                hitMarkerTimerRef.current = setTimeout(() => setHitMarker(null), ev.killed ? 260 : 160);
+
+                if (ev.killed) {
+                  confirmedKillsRef.current += 1;
+                  const total = confirmedKillsRef.current;
+                  setConfirmedKills(total);
+                  setKillBanner({
+                    id: markerId,
+                    targetLabel: ev.targetLabel,
+                    zone: ev.zone,
+                    rangeM: ev.rangeM,
+                    impactVelMs: ev.impactVelMs,
+                    energyJ: ev.energyJ,
+                    tofS: ev.tofS,
+                    headshot: ev.zone === 'head',
+                    totalKills: total,
+                  });
+                  if (killBannerTimerRef.current) clearTimeout(killBannerTimerRef.current);
+                  killBannerTimerRef.current = setTimeout(() => setKillBanner(null), 2900);
+                  pushFeed(
+                    `${ev.zone === 'head' ? 'HEADSHOT KILL' : 'NEUTRALIZED'} ${ev.targetLabel} @ ${ev.rangeM}m (${Math.round(ev.energyJ)} J)`,
+                    'hit',
+                  );
+                } else {
+                  pushFeed(
+                    `HIT ${ev.targetLabel} [${ev.zone.toUpperCase()}] @ ${ev.rangeM}m · ${ev.impactVelMs.toFixed(0)} m/s`,
+                    'hit',
+                  );
+                }
               } else if (ev.type === 'QUALIFICATION_UNLOCKED') {
                 pushFeed(`QUALIFICATION CERTIFIED: ${ev.qualName}`, 'qual');
               } else if (ev.type === 'PLAYER_TRAUMA') {
@@ -311,6 +458,8 @@ export const GameViewport: React.FC = () => {
     return () => {
       disposed = true;
       cancelAnimationFrame(rafId);
+      if (hitMarkerTimerRef.current) clearTimeout(hitMarkerTimerRef.current);
+      if (killBannerTimerRef.current) clearTimeout(killBannerTimerRef.current);
       document.removeEventListener('fullscreenchange', onFullscreenChange);
       window.removeEventListener('resize', handleResize);
       input.detach();
@@ -318,7 +467,7 @@ export const GameViewport: React.FC = () => {
       sceneRef.current?.dispose();
       rendererRef.current?.dispose();
     };
-  }, [pushFeed, setOverlay]);
+  }, [loadRealWorldSectorData, pushFeed, setOverlay]);
 
   const handleCanvasClick = () => {
     if (activeOverlay !== 'none') return;
@@ -347,6 +496,9 @@ export const GameViewport: React.FC = () => {
           backendLabel={backendLabel}
           pointerLocked={pointerLocked}
           feedMessages={feedMessages}
+          hitMarker={hitMarker}
+          killBanner={killBanner}
+          confirmedKills={confirmedKills}
           settings={settings}
           isFullscreen={isFullscreen}
           deviceStatus={deviceStatus}
@@ -428,13 +580,9 @@ export const GameViewport: React.FC = () => {
             audioRef.current?.playFoleyCue('ui_click');
             setOverlay('ue58');
           }}
-          onSelectSector={(sectorId) => {
-            audioRef.current?.unlock();
-            audioRef.current?.playFoleyCue('ui_click');
-            simRef.current?.setSector(sectorId);
-            setSnapshot(simRef.current!.getSnapshot());
-            pushFeed(`Loaded sector: ${sectorId}`, 'info');
-          }}
+          onSelectSector={handleSelectSector}
+          onLoadCustomCoords={handleLoadCustomCoords}
+          osmStatus={osmStatus}
           onToggleFullscreen={toggleFullscreen}
         />
       )}
@@ -470,11 +618,9 @@ export const GameViewport: React.FC = () => {
             simRef.current?.equipArmor(armorId);
             setSnapshot(simRef.current!.getSnapshot());
           }}
-          onSelectSector={(sectorId) => {
-            simRef.current?.setSector(sectorId);
-            setSnapshot(simRef.current!.getSnapshot());
-            pushFeed(`Loaded sector: ${sectorId}`, 'info');
-          }}
+          onSelectSector={handleSelectSector}
+          onLoadCustomCoords={handleLoadCustomCoords}
+          osmStatus={osmStatus}
           onUpdateAtmosphere={(patch: Partial<AtmosphereConfig>) => {
             simRef.current?.updateAtmosphere(patch);
             setSnapshot(simRef.current!.getSnapshot());

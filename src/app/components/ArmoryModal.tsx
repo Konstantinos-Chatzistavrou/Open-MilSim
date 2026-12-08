@@ -21,6 +21,8 @@ interface ArmoryModalProps {
   onSelectWeapon: (weaponId: string) => void;
   onSelectArmor: (armorId: string) => void;
   onSelectSector: (sectorId: string) => void;
+  onLoadCustomCoords?: (latDeg: number, lonDeg: number, label: string) => void;
+  osmStatus?: string;
   onUpdateAtmosphere: (patch: Partial<AtmosphereConfig>) => void;
   onTriggerTraumaDrill: (kind: 'arterial_arm' | 'thorax_plate_test' | 'leg_fracture') => void;
   onUseMed: (itemId: string) => void;
@@ -47,6 +49,8 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
   onSelectWeapon,
   onSelectArmor,
   onSelectSector,
+  onLoadCustomCoords,
+  osmStatus,
   onUpdateAtmosphere,
   onTriggerTraumaDrill,
   onUseMed,
@@ -55,6 +59,8 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
 }) => {
   const [tab, setTab] = useState<'roles' | 'weapons' | 'weather'>('roles');
   const [weaponFilter, setWeaponFilter] = useState<'ALL' | WeaponClass>('ALL');
+  const [customLat, setCustomLat] = useState(() => snapshot.sector.latDeg.toFixed(4));
+  const [customLon, setCustomLon] = useState(() => snapshot.sector.lonDeg.toFixed(4));
 
   const allWeapons = Object.values(DT_Weapons).filter(
     (w) => weaponFilter === 'ALL' || w.weaponClass === weaponFilter,
@@ -334,6 +340,56 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
                   </button>
                 ))}
               </div>
+
+              {osmStatus && (
+                <div className="rounded border border-emerald-500/30 bg-emerald-950/30 px-2.5 py-1.5 text-[11px] font-medium text-emerald-300">
+                  {osmStatus}
+                </div>
+              )}
+
+              {onLoadCustomCoords && (
+                <div className="space-y-2 rounded border border-slate-800 bg-slate-900/70 p-3 text-xs">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                    1:1 Real-World OSM / Copernicus DEM Teleport
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="block text-[10px] text-slate-400">
+                      Latitude (WGS84)
+                      <input
+                        type="text"
+                        value={customLat}
+                        onChange={(e) => setCustomLat(e.target.value)}
+                        className="mt-0.5 w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-100"
+                      />
+                    </label>
+                    <label className="block text-[10px] text-slate-400">
+                      Longitude (WGS84)
+                      <input
+                        type="text"
+                        value={customLon}
+                        onChange={(e) => setCustomLon(e.target.value)}
+                        className="mt-0.5 w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-100"
+                      />
+                    </label>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const lat = Number.parseFloat(customLat);
+                      const lon = Number.parseFloat(customLon);
+                      if (Number.isFinite(lat) && Number.isFinite(lon)) {
+                        onLoadCustomCoords(lat, lon, `Custom AO (${lat.toFixed(3)}°, ${lon.toFixed(3)}°)`);
+                      }
+                    }}
+                    className="w-full rounded bg-sky-600/80 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 cursor-pointer"
+                  >
+                    Stream 1:1 Real-World Location (OSM + Copernicus DEM + Sentinel-2)
+                  </button>
+                  <div className="text-[10px] text-slate-400">
+                    Legal Open Data: © OpenStreetMap contributors (ODbL 1.0) · Copernicus DEM (CC-BY 4.0) · Sentinel-2 cloudless by EOX (CC-BY 4.0).
+                  </div>
+                </div>
+              )}
 
               <div className="space-y-3 border-t border-slate-800 pt-3 text-xs">
                 <label className="block">

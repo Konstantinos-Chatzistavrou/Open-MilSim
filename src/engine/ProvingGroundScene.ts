@@ -9,9 +9,11 @@
 // ============================================================================
 
 import type { SimEvent, SimSnapshot } from '../core/types';
+import type { RealWorldDemGrid, RealWorldMapPayload } from '../core/UGeoProjectionSubsystem';
 import { UWorldTerrainMath } from '../core/UWorldTerrainMath';
 import { ModelAssetLoader } from './ModelAssetLoader';
 import { PBRTextureFactory, type PBRSurfacePreset } from './PBRTextureFactory';
+import { RealWorldMapBuilder } from './RealWorldMapBuilder';
 import { WeaponAnimationController, type WeaponFoleyCue } from './WeaponAnimationController';
 import type { GraphicsQuality } from './WebGPURendererAdapter';
 
@@ -36,6 +38,25 @@ interface TransientEffect {
   baseOpacity?: number;
 }
 
+interface BloodParticle {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  mesh: any;
+  vx: number;
+  vy: number;
+  vz: number;
+  ageS: number;
+  maxAgeS: number;
+  isSpark?: boolean;
+  hasSplattered?: boolean;
+}
+
+interface BloodPoolEntry {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  mesh: any;
+  targetScale: number;
+  currentScale: number;
+}
+
 interface TargetVisual {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   group: any;
@@ -46,6 +67,7 @@ interface TargetVisual {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   hitMat: any;
   baseColorHex: number;
+  knockbackVel: number;
 }
 
 interface ImpactDecalEntry {
@@ -78,6 +100,10 @@ export class ProvingGroundScene {
   public readonly pbrFactory: PBRTextureFactory;
   public readonly modelLoader: ModelAssetLoader;
   public readonly weaponAnim: WeaponAnimationController;
+  private readonly realWorldBuilder: RealWorldMapBuilder;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private realWorldGroup: any = null;
+  private activeDemGrid: RealWorldDemGrid | null = null;
 
   // Animated weapon sub-parts & rest transforms
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -132,6 +158,22 @@ export class ProvingGroundScene {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private tracerPool: any[] = [];
   private effects: TransientEffect[] = [];
+  private bloodParticles: BloodParticle[] = [];
+  private groundBloodPools: BloodPoolEntry[] = [];
+  private readonly maxGroundBloodPools = 36;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private bloodDropGeo: any;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private bloodDropMat: any;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private bloodDarkMat: any;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private sparkMat: any;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private bloodPoolGeo: any;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private bloodPoolMat: any;
+  private terrainMathRef: UWorldTerrainMath | null = null;
   private impactDecals: ImpactDecalEntry[] = [];
   private readonly maxImpactDecals = 32;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -145,6 +187,7 @@ export class ProvingGroundScene {
   private weaponLoadGeneration = 0;
   private muzzleFlashTimerS = 0;
   private currentSectorId = '';
+  private adsSightAlignY = -0.081;
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   constructor(THREE: any, snapshot: SimSnapshot, quality: GraphicsQuality = 'MEDIUM') {
@@ -156,6 +199,7 @@ export class ProvingGroundScene {
     this.pbrFactory = new PBRTextureFactory(THREE);
     this.modelLoader = new ModelAssetLoader(THREE);
     this.weaponAnim = new WeaponAnimationController();
+    this.realWorldBuilder = new RealWorldMapBuilder(THREE, this.pbrFactory);
 
     this.weaponRoot = new THREE.Group();
     this.camera.add(this.weaponRoot);
@@ -171,9 +215,25 @@ export class ProvingGroundScene {
       metalness: 0.55,
     });
     this.decalMatBody = new THREE.MeshStandardMaterial({
-      color: 0x2b0f12,
-      roughness: 0.88,
-      metalness: 0.05,
+      color: 0x5c0a0d,
+      roughness: 0.45,
+      metalness: 0.08,
+    });
+
+    // Shared geometries/materials for ballistic blood droplets, sparks, and glossy ground blood pools
+    this.bloodDropGeo = new THREE.SphereGeometry(0.022, 6, 6);
+    this.bloodDropMat = new THREE.MeshBasicMaterial({ color: 0x991111 });
+    this.bloodDarkMat = new THREE.MeshBasicMaterial({ color: 0x5c0707 });
+    this.sparkMat = new THREE.MeshBasicMaterial({ color: 0xffd166 });
+    this.bloodPoolGeo = new THREE.CircleGeometry(0.32, 14);
+    this.bloodPoolGeo.rotateX(-Math.PI / 2);
+    this.bloodPoolMat = new THREE.MeshStandardMaterial({
+      color: 0x4a0505,
+      roughness: 0.14,
+      metalness: 0.08,
+      transparent: true,
+      opacity: 0.88,
+      depthWrite: false,
     });
 
     this.rebuildWorld(snapshot, quality);
@@ -208,15 +268,41 @@ export class ProvingGroundScene {
       d.parent?.remove(d.mesh);
     }
     this.impactDecals = [];
+    for (const pool of this.groundBloodPools) {
+      this.scene.remove(pool.mesh);
+    }
+    this.groundBloodPools = [];
   }
 
   public getAssetRegistryStats() {
     return this.modelLoader.getRegistryStats();
   }
 
+  /**
+   * Applies live 1:1 OpenStreetMap + Copernicus DEM + Sentinel-2 satellite imagery
+   * onto the active proving ground, conforming terrain elevation, targets, and 3D structures.
+   */
+  public applyRealWorldMap(
+    payload: RealWorldMapPayload,
+    snapshot: SimSnapshot,
+    quality: GraphicsQuality,
+  ): void {
+    this.activeDemGrid = payload.demGrid;
+    this.rebuildWorld(snapshot, quality);
+    if (this.realWorldGroup) {
+      this.scene.remove(this.realWorldGroup);
+      this.realWorldGroup = null;
+    }
+    if (this.terrainMathRef) {
+      this.realWorldGroup = this.realWorldBuilder.buildGroup(payload, this.terrainMathRef);
+      this.scene.add(this.realWorldGroup);
+    }
+  }
+
   public rebuildWorld(snapshot: SimSnapshot, quality: GraphicsQuality): void {
     const THREE = this.THREE;
-    this.currentSectorId = snapshot.sector.id;
+    this.currentSectorId = `${snapshot.sector.id}:${snapshot.sector.latDeg}:${snapshot.sector.lonDeg}`;
+    this.realWorldGroup = null;
 
     // Clear previous world objects except camera
     this.clearImpactDecals();
@@ -229,6 +315,8 @@ export class ProvingGroundScene {
     this.targetVisuals.clear();
     this.tracerPool = [];
     this.effects = [];
+    this.bloodParticles = [];
+    this.groundBloodPools = [];
     this.skyDomeMesh = null;
     this.weatherPoints = null;
     this.weatherPositions = null;
@@ -266,7 +354,8 @@ export class ProvingGroundScene {
     fillLight.position.set(-110, 75, -90);
     this.scene.add(fillLight);
 
-    const terrainMath = new UWorldTerrainMath(snapshot.sector.seed);
+    const terrainMath = new UWorldTerrainMath(snapshot.sector.seed, this.activeDemGrid);
+    this.terrainMathRef = terrainMath;
     this.firingLineBaseY = terrainMath.getHeight(0, 4);
 
     // 1. Procedural Terrain covering proving ground (420m wide x 960m deep)
@@ -704,7 +793,7 @@ export class ProvingGroundScene {
     }
 
     this.scene.add(group);
-    this.targetVisuals.set(t.id, { group, pivot, kind: t.kind, flashTimerS: 0, hitMat, baseColorHex });
+    this.targetVisuals.set(t.id, { group, pivot, kind: t.kind, flashTimerS: 0, hitMat, baseColorHex, knockbackVel: 0 });
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -720,32 +809,35 @@ export class ProvingGroundScene {
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private createOpticLensMaterial(tintHex: number): any {
+  private createOpticLensMaterial(tintHex: number, opacity = 0.14): any {
     const THREE = this.THREE;
     if (THREE.MeshPhysicalMaterial) {
       return new THREE.MeshPhysicalMaterial({
         color: tintHex,
-        roughness: 0.06,
-        metalness: 0.12,
+        roughness: 0.04,
+        metalness: 0.05,
         clearcoat: 1.0,
         clearcoatRoughness: 0.04,
-        reflectivity: 0.95,
+        reflectivity: 0.85,
         transparent: true,
-        opacity: 0.56,
+        opacity,
+        depthWrite: false,
       });
     }
     return new THREE.MeshStandardMaterial({
       color: tintHex,
-      roughness: 0.08,
-      metalness: 0.65,
+      roughness: 0.06,
+      metalness: 0.25,
       transparent: true,
-      opacity: 0.58,
+      opacity,
+      depthWrite: false,
     });
   }
 
   private syncWeaponModel(snapshot: SimSnapshot): void {
     const wpn = snapshot.weapon.weapon;
-    const key = `${wpn.id}|${wpn.suppressed}`;
+    const activeOptic = wpn.optics[snapshot.weapon.opticIndex] ?? wpn.optics[0];
+    const key = `${wpn.id}|${wpn.suppressed}|${activeOptic?.isScope ? 'scope' : 'holo'}`;
     if (key === this.currentWeaponMeshKey) return;
     this.currentWeaponMeshKey = key;
     const loadGen = ++this.weaponLoadGeneration;
@@ -1039,12 +1131,14 @@ export class ProvingGroundScene {
       this.magRest = this.captureRestTransform(magGroup);
     }
 
-    // 10. Optic Assembly with Physical Coated Lens Glass
-    const scopeLensMat = this.createOpticLensMaterial(0x1e6091);
-    const holoLensMat = this.createOpticLensMaterial(0x10b981);
+    // 10. Optic Assembly Matched to CURRENTLY Active Optic (Open 1x Holo Window vs Magnified Scope)
+    const activeOptic = wpn.optics[snapshot.weapon.opticIndex] ?? wpn.optics[0];
+    const scopeLensMat = this.createOpticLensMaterial(0x1e6091, 0.22);
+    const holoLensMat = this.createOpticLensMaterial(0x34d399, 0.10);
 
-    if (wpn.optics.some((o) => o.isScope)) {
+    if (activeOptic?.isScope) {
       const opticY = recH * 0.5 + 0.046;
+      this.adsSightAlignY = -opticY;
       const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.019, 0.26, 14), steelMat);
       tube.rotation.x = Math.PI / 2;
       tube.position.set(0, opticY, -0.02);
@@ -1073,18 +1167,33 @@ export class ProvingGroundScene {
       ringR.position.set(0, recH * 0.5 + 0.025, 0.05);
       this.weaponRoot.add(tube, bell, objLens, ocLens, elevTurret, windTurret, ringF, ringR);
     } else if (!isLauncher && !isPistol) {
-      const holoY = recH * 0.5 + 0.028;
-      const holoBase = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.012, 0.062), railMat);
-      holoBase.position.set(0, recH * 0.5 + 0.011, -0.02);
-      const sideL = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.032, 0.050), bodyMat);
-      sideL.position.set(-0.017, holoY + 0.004, -0.02);
+      // Open-window holographic/reflex optic: camera looks cleanly through the hollow window!
+      const windowCenterY = recH * 0.5 + 0.042;
+      this.adsSightAlignY = -windowCenterY;
+      const holoBase = new THREE.Mesh(new THREE.BoxGeometry(0.040, 0.012, 0.068), railMat);
+      holoBase.position.set(0, recH * 0.5 + 0.012, -0.02);
+      const sideL = new THREE.Mesh(new THREE.BoxGeometry(0.0045, 0.042, 0.044), bodyMat);
+      sideL.position.set(-0.022, windowCenterY, -0.02);
       const sideR = sideL.clone();
-      sideR.position.x = 0.017;
-      const hoodTop = new THREE.Mesh(new THREE.BoxGeometry(0.039, 0.005, 0.050), bodyMat);
-      hoodTop.position.set(0, holoY + 0.021, -0.02);
-      const holoGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.028, 0.025), holoLensMat);
-      holoGlass.position.set(0, holoY + 0.004, -0.028);
+      sideR.position.x = 0.022;
+      const hoodTop = new THREE.Mesh(new THREE.BoxGeometry(0.049, 0.0045, 0.044), bodyMat);
+      hoodTop.position.set(0, windowCenterY + 0.021, -0.02);
+      const holoGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.039, 0.036), holoLensMat);
+      holoGlass.position.set(0, windowCenterY, -0.024);
       this.weaponRoot.add(holoBase, sideL, sideR, hoodTop, holoGlass);
+    } else if (isPistol) {
+      // Open-top pistol iron sights + micro reflex frame
+      const sightY = recH * 0.5 + 0.018;
+      this.adsSightAlignY = -sightY;
+      const frontPost = new THREE.Mesh(new THREE.BoxGeometry(0.0035, 0.008, 0.008), railMat);
+      frontPost.position.set(0, recH * 0.5 + 0.010, -recLen * 0.44);
+      const rearL = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.008, 0.008), railMat);
+      rearL.position.set(-0.007, recH * 0.5 + 0.010, recLen * 0.42);
+      const rearR = rearL.clone();
+      rearR.position.x = 0.007;
+      this.weaponRoot.add(frontPost, rearL, rearR);
+    } else {
+      this.adsSightAlignY = -(recH * 0.5 + 0.035);
     }
   }
 
@@ -1095,7 +1204,9 @@ export class ProvingGroundScene {
     quality: GraphicsQuality,
     options?: ProvingGroundSyncOptions,
   ): WeaponFoleyCue[] {
-    if (snapshot.sector.id !== this.currentSectorId) {
+    const sectorSig = `${snapshot.sector.id}:${snapshot.sector.latDeg}:${snapshot.sector.lonDeg}`;
+    if (sectorSig !== this.currentSectorId) {
+      this.activeDemGrid = null;
       this.rebuildWorld(snapshot, quality);
     }
     this.syncWeaponModel(snapshot);
@@ -1154,10 +1265,10 @@ export class ProvingGroundScene {
       }
       const pose = animRes.pose;
 
-      // Weapon receives full linear Z shoulder pushback, decoupled muzzle climb, turn inertia, stride bob, AND multi-stage animation offsets
+      // Weapon receives full linear Z shoulder pushback, decoupled muzzle climb, turn inertia, stride bob, AND exact optic window ADS alignment
       const targetVmX = (p.ads ? 0.0 : 0.20) + h.bobOffsetX + h.inertiaYawRad * 0.32 + pose.posOffset.x;
-      const targetVmY = (p.ads ? -0.105 : -0.185) - h.bobOffsetY + h.inertiaPitchRad * 0.22 + pose.posOffset.y;
-      const targetVmZ = (p.ads ? -0.33 : -0.43) + h.weaponKickBackM + pose.posOffset.z;
+      const targetVmY = (p.ads ? this.adsSightAlignY : -0.185) - h.bobOffsetY + h.inertiaPitchRad * 0.22 + pose.posOffset.y;
+      const targetVmZ = (p.ads ? -0.26 : -0.43) + h.weaponKickBackM + pose.posOffset.z;
 
       this.weaponRoot.position.x += (targetVmX - this.weaponRoot.position.x) * Math.min(1, dt * 20);
       this.weaponRoot.position.y += (targetVmY - this.weaponRoot.position.y) * Math.min(1, dt * 20);
@@ -1245,10 +1356,20 @@ export class ProvingGroundScene {
       } else if (ev.type === 'IMPACT_TARGET') {
         const tv = this.targetVisuals.get(ev.targetId);
         if (tv) {
-          tv.flashTimerS = 0.22;
-          this.spawnTargetImpactDecal(tv, ev.pos, ev.zone === 'steel');
+          tv.flashTimerS = ev.killed ? 0.32 : 0.18;
+          this.spawnTargetImpactDecal(tv, ev.pos, ev.zone === 'steel' || !ev.penetrated);
+          if (ev.kind === 'anatomical') {
+            tv.knockbackVel = ev.killed ? -9.5 : -2.6;
+          }
         }
-        this.spawnEffect(ev.pos, ev.zone === 'steel' ? 0xfde047 : ev.penetrated ? 0xef4444 : 0x38bdf8, 0.14, 0.3, 1.8);
+        if (ev.zone === 'steel' || !ev.penetrated) {
+          // AR500 steel spall or NIJ plate stop sparks
+          this.spawnSparkBurst(ev.pos, ev.impactDir, ev.zone === 'steel' ? 12 : 7);
+          this.spawnEffect(ev.pos, ev.zone === 'steel' ? 0xfde047 : 0x7dd3fc, 0.14, 0.28, 1.8);
+        } else {
+          // Realistic 3D ballistic blood mist, directional arterial exit spray & ground pools
+          this.spawnBloodImpact(ev.pos, ev.impactDir, ev.zone === 'head', ev.killed);
+        }
       } else if (ev.type === 'EXPLOSION') {
         this.spawnEffect(ev.pos, 0xf97316, 0.8, 0.85, 9.0);
       }
@@ -1291,8 +1412,14 @@ export class ProvingGroundScene {
       if (!tv) continue;
 
       if (t.kind === 'anatomical') {
-        const targetRotX = t.alive ? 0 : -Math.PI * 0.48;
-        tv.pivot.rotation.x += (targetRotX - tv.pivot.rotation.x) * Math.min(1, dt * 10);
+        if (tv.knockbackVel !== 0) {
+          tv.pivot.rotation.x += tv.knockbackVel * dt;
+          tv.knockbackVel *= Math.exp(-9 * dt);
+          if (Math.abs(tv.knockbackVel) < 0.05) tv.knockbackVel = 0;
+        }
+        const targetRotX = t.alive ? 0 : -Math.PI * 0.49;
+        tv.pivot.rotation.x += (targetRotX - tv.pivot.rotation.x) * Math.min(1, dt * (t.alive ? 8 : 13));
+        tv.pivot.rotation.x = Math.max(-Math.PI * 0.52, Math.min(0.25, tv.pivot.rotation.x));
       } else if (t.knockdownTimerS > 0) {
         const swing = Math.sin(t.knockdownTimerS * 14) * 0.28 * (t.knockdownTimerS / 2.2);
         tv.pivot.rotation.x = swing;
@@ -1302,7 +1429,7 @@ export class ProvingGroundScene {
 
       if (tv.flashTimerS > 0) {
         tv.flashTimerS = Math.max(0, tv.flashTimerS - dt);
-        tv.hitMat.color.setHex(0xfef08a);
+        tv.hitMat.color.setHex(t.kind === 'anatomical' ? 0xdc2626 : 0xfef08a);
       } else {
         tv.hitMat.color.setHex(tv.baseColorHex);
       }
@@ -1349,7 +1476,143 @@ export class ProvingGroundScene {
       }
     }
 
+    // 7. Update 3D ballistic blood droplets & steel sparks + expand ground blood pools
+    for (let i = this.bloodParticles.length - 1; i >= 0; i--) {
+      const bp = this.bloodParticles[i];
+      bp.ageS += dt;
+      if (bp.ageS >= bp.maxAgeS) {
+        this.scene.remove(bp.mesh);
+        this.bloodParticles.splice(i, 1);
+        continue;
+      }
+      bp.vy -= (bp.isSpark ? 7.5 : 9.81) * dt;
+      bp.mesh.position.x += bp.vx * dt;
+      bp.mesh.position.y += bp.vy * dt;
+      bp.mesh.position.z += bp.vz * dt;
+      if (!bp.isSpark) {
+        bp.vx *= Math.exp(-1.6 * dt);
+        bp.vz *= Math.exp(-1.6 * dt);
+        const groundY = this.terrainMathRef ? this.terrainMathRef.getHeight(bp.mesh.position.x, bp.mesh.position.z) : 0;
+        if (!bp.hasSplattered && bp.mesh.position.y <= groundY + 0.04) {
+          bp.hasSplattered = true;
+          this.spawnGroundBloodPool(bp.mesh.position.x, groundY, bp.mesh.position.z, 0.35 + Math.random() * 0.45);
+          this.scene.remove(bp.mesh);
+          this.bloodParticles.splice(i, 1);
+        }
+      }
+    }
+
+    for (const pool of this.groundBloodPools) {
+      if (pool.currentScale < pool.targetScale) {
+        pool.currentScale += (pool.targetScale - pool.currentScale) * Math.min(1, dt * 3.2);
+        pool.mesh.scale.set(pool.currentScale, 1, pool.currentScale);
+      }
+    }
+
     return emittedCues;
+  }
+
+  private spawnBloodImpact(
+    pos: { x: number; y: number; z: number },
+    dir: { x: number; y: number; z: number },
+    isHeadshot: boolean,
+    isKill: boolean,
+  ): void {
+    const THREE = this.THREE;
+    // 1. Crimson aerosol mist cloud (entry + exit mist)
+    const mistRadius = isHeadshot ? 0.24 : isKill ? 0.20 : 0.13;
+    this.spawnEffect(pos, 0x8b0a0a, mistRadius, isHeadshot ? 0.52 : 0.36, 3.2, {
+      vx: dir.x * 1.4,
+      vy: 0.35,
+      vz: dir.z * 1.4,
+      baseOpacity: isHeadshot ? 0.78 : 0.62,
+    });
+    // Exit cloud slightly behind impact
+    this.spawnEffect(
+      { x: pos.x + dir.x * 0.22, y: pos.y + dir.y * 0.22, z: pos.z + dir.z * 0.22 },
+      0x6b0606,
+      mistRadius * 1.15,
+      isKill ? 0.6 : 0.4,
+      3.8,
+      { vx: dir.x * 2.1, vy: 0.2, vz: dir.z * 2.1, baseOpacity: 0.55 },
+    );
+
+    // 2. Directional ballistic blood droplets (spray forward along exit vector + arterial scatter)
+    const count = isHeadshot ? 20 : isKill ? 15 : 8;
+    for (let i = 0; i < count; i++) {
+      const mat = i % 2 === 0 ? this.bloodDropMat : this.bloodDarkMat;
+      const mesh = new THREE.Mesh(this.bloodDropGeo, mat);
+      const scale = (isHeadshot ? 1.15 : 0.85) * (0.65 + Math.random() * 0.9);
+      mesh.scale.set(scale, scale, scale * 1.6);
+      mesh.position.set(
+        pos.x + (Math.random() - 0.5) * 0.08,
+        pos.y + (Math.random() - 0.5) * 0.08,
+        pos.z + (Math.random() - 0.5) * 0.08,
+      );
+      const speed = (isHeadshot ? 4.8 : 3.2) * (0.45 + Math.random() * 0.9);
+      const backSpray = i < count * 0.22 ? -0.4 : 1.0;
+      const vx = dir.x * speed * backSpray + (Math.random() - 0.5) * 2.6;
+      const vy = dir.y * speed * 0.5 + 0.8 + Math.random() * 2.1;
+      const vz = dir.z * speed * backSpray + (Math.random() - 0.5) * 2.6;
+      this.scene.add(mesh);
+      this.bloodParticles.push({
+        mesh,
+        vx,
+        vy,
+        vz,
+        ageS: 0,
+        maxAgeS: 0.75 + Math.random() * 0.45,
+      });
+    }
+
+    // 3. Expanding dark crimson pool directly under lethal kills
+    if (isKill) {
+      const gy = this.terrainMathRef ? this.terrainMathRef.getHeight(pos.x, pos.z) : 0;
+      this.spawnGroundBloodPool(
+        pos.x + dir.x * 0.45,
+        gy,
+        pos.z + dir.z * 0.45,
+        isHeadshot ? 1.65 : 1.35,
+      );
+    }
+  }
+
+  private spawnSparkBurst(
+    pos: { x: number; y: number; z: number },
+    dir: { x: number; y: number; z: number },
+    count: number,
+  ): void {
+    const THREE = this.THREE;
+    for (let i = 0; i < count; i++) {
+      const mesh = new THREE.Mesh(this.bloodDropGeo, this.sparkMat);
+      mesh.scale.set(0.45, 0.45, 1.4);
+      mesh.position.set(pos.x, pos.y, pos.z);
+      const spd = 2.8 + Math.random() * 4.5;
+      this.scene.add(mesh);
+      this.bloodParticles.push({
+        mesh,
+        vx: -dir.x * spd * 0.5 + (Math.random() - 0.5) * 4.5,
+        vy: 1.0 + Math.random() * 3.5,
+        vz: -dir.z * spd * 0.5 + (Math.random() - 0.5) * 4.5,
+        ageS: 0,
+        maxAgeS: 0.22 + Math.random() * 0.18,
+        isSpark: true,
+      });
+    }
+  }
+
+  private spawnGroundBloodPool(x: number, y: number, z: number, targetScale: number): void {
+    const THREE = this.THREE;
+    if (this.groundBloodPools.length >= this.maxGroundBloodPools) {
+      const oldest = this.groundBloodPools.shift();
+      if (oldest) this.scene.remove(oldest.mesh);
+    }
+    const mesh = new THREE.Mesh(this.bloodPoolGeo, this.bloodPoolMat);
+    mesh.position.set(x, y + 0.035, z);
+    mesh.rotation.y = Math.random() * Math.PI * 2;
+    mesh.scale.set(0.15, 1, 0.15);
+    this.scene.add(mesh);
+    this.groundBloodPools.push({ mesh, targetScale, currentScale: 0.15 });
   }
 
   private spawnTargetImpactDecal(
@@ -1445,15 +1708,26 @@ export class ProvingGroundScene {
     radius: number,
     maxAgeS: number,
     expandRate: number,
+    opts?: { vx?: number; vy?: number; vz?: number; baseOpacity?: number },
   ): void {
     const THREE = this.THREE;
+    const baseOpacity = opts?.baseOpacity ?? 0.85;
     const mesh = new THREE.Mesh(
       new THREE.SphereGeometry(radius, 8, 8),
-      new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.85 }),
+      new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: baseOpacity, depthWrite: false }),
     );
     mesh.position.set(pos.x, pos.y + 0.05, pos.z);
     this.scene.add(mesh);
-    this.effects.push({ mesh, ageS: 0, maxAgeS, expandRate, baseOpacity: 0.85 });
+    this.effects.push({
+      mesh,
+      ageS: 0,
+      maxAgeS,
+      expandRate,
+      vx: opts?.vx,
+      vy: opts?.vy,
+      vz: opts?.vz,
+      baseOpacity,
+    });
   }
 
   public setAspect(width: number, height: number): void {

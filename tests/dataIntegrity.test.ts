@@ -38,7 +38,7 @@ describe('Layer 1: UE 5.8 DataTables Integrity', () => {
     expect(report.counts.weapons).toBe(32);
     expect(report.counts.armor).toBe(6);
     expect(report.counts.medical).toBe(7);
-    expect(report.counts.sectors).toBe(3);
+    expect(report.counts.sectors).toBe(4);
     expect(report.counts.roles).toBe(7);
     expect(report.counts.qualifications).toBe(6);
   });

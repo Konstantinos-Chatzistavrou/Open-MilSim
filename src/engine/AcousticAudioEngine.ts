@@ -501,6 +501,15 @@ export class AcousticAudioEngine {
         case 'PLAYER_TRAUMA':
           this.playTraumaThud();
           break;
+        case 'IMPACT_TARGET':
+          if (ev.kind === 'anatomical') {
+            if (!ev.penetrated) {
+              this.playArmorPlateClack(ev.rangeM);
+            } else {
+              this.playFleshImpact(ev.zone === 'head', ev.killed, ev.rangeM);
+            }
+          }
+          break;
         case 'MED_START':
         case 'MED_COMPLETE':
         case 'QUALIFICATION_UNLOCKED':
@@ -894,6 +903,84 @@ export class AcousticAudioEngine {
     osc.connect(g).connect(dest);
     osc.start(now);
     osc.stop(now + 0.06);
+  }
+
+  private playArmorPlateClack(rangeM: number): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.foleyGain || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+    const atten = Math.max(0.25, 1 - rangeM / 500);
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(760, now);
+    osc.frequency.exponentialRampToValueAtTime(190, now + 0.065);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.32 * atten, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+    osc.connect(g).connect(this.foleyGain);
+    osc.start(now);
+    osc.stop(now + 0.08);
+  }
+
+  private playFleshImpact(isHeadshot: boolean, isKill: boolean, rangeM: number): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.foleyGain || !this.uiGain || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+    const atten = Math.max(0.3, 1 - rangeM / 600);
+
+    // 1. Punchy low flesh thud
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(isHeadshot ? 165 : 120, now);
+    osc.frequency.exponentialRampToValueAtTime(34, now + 0.11);
+    const thudGain = ctx.createGain();
+    thudGain.gain.setValueAtTime((isKill ? 0.52 : 0.36) * atten, now);
+    thudGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    osc.connect(thudGain).connect(this.foleyGain);
+    osc.start(now);
+    osc.stop(now + 0.13);
+
+    // 2. Crisp wet/headshot impact transient
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(isHeadshot ? 1950 : 920, now);
+    bp.Q.value = isHeadshot ? 1.8 : 1.1;
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime((isHeadshot ? 0.45 : 0.24) * atten, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + (isHeadshot ? 0.095 : 0.07));
+    noise.connect(bp).connect(nGain).connect(this.foleyGain);
+    noise.start(now);
+    noise.stop(now + 0.11);
+
+    // 3. Subtle rewarding tactical kill-confirm tone (Hell Let Loose / Insurgency style)
+    if (isKill) {
+      const kOsc = ctx.createOscillator();
+      kOsc.type = 'triangle';
+      kOsc.frequency.setValueAtTime(isHeadshot ? 1180 : 640, now + 0.018);
+      kOsc.frequency.exponentialRampToValueAtTime(isHeadshot ? 880 : 420, now + 0.15);
+      const kGain = ctx.createGain();
+      kGain.gain.setValueAtTime(0.0001, now);
+      kGain.gain.linearRampToValueAtTime(isHeadshot ? 0.26 : 0.18, now + 0.024);
+      kGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.19);
+      kOsc.connect(kGain).connect(this.uiGain);
+      kOsc.start(now + 0.015);
+      kOsc.stop(now + 0.21);
+
+      if (isHeadshot) {
+        const dink = ctx.createOscillator();
+        dink.type = 'sine';
+        dink.frequency.setValueAtTime(2150, now + 0.01);
+        dink.frequency.exponentialRampToValueAtTime(1420, now + 0.11);
+        const dGain = ctx.createGain();
+        dGain.gain.setValueAtTime(0.18, now + 0.01);
+        dGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.13);
+        dink.connect(dGain).connect(this.uiGain);
+        dink.start(now + 0.01);
+        dink.stop(now + 0.14);
+      }
+    }
   }
 
   private playTraumaThud(): void {

@@ -12,6 +12,7 @@ import {
   MapPin,
   Maximize2,
   Minimize2,
+  Navigation,
   Play,
   Shield,
   SlidersHorizontal,
@@ -41,13 +42,16 @@ export interface StartMenuOverlayProps {
   onOpenDope: () => void;
   onOpenUE58: () => void;
   onSelectSector: (sectorId: string) => void;
+  onLoadCustomCoords?: (latDeg: number, lonDeg: number, label: string) => void;
+  osmStatus?: string;
   onToggleFullscreen?: () => void;
 }
 
 function shortSectorName(id: string, fallback: string): string {
   if (id === 'thessalia_range') return 'THESSALIA';
-  if (id === 'alpine_ridge') return 'VARDAR ALPINE';
-  if (id === 'boreal_bog') return 'BOREAL WINTER';
+  if (id === 'lemnos_airfield') return 'LIMNOS 1:1';
+  if (id === 'alpine_ridge') return 'KAIMAKTSALAN';
+  if (id === 'boreal_bog') return 'ROVANIEMI';
   return fallback.split(' ')[0].toUpperCase();
 }
 
@@ -86,10 +90,15 @@ export const StartMenuOverlay: React.FC<StartMenuOverlayProps> = ({
   onOpenDope,
   onOpenUE58,
   onSelectSector,
+  onLoadCustomCoords,
+  osmStatus,
   onToggleFullscreen,
 }) => {
   const [internalFullscreen, setInternalFullscreen] = useState(false);
   const [briefingExpandedMobile, setBriefingExpandedMobile] = useState(false);
+  const [customLat, setCustomLat] = useState('39.9171');
+  const [customLon, setCustomLon] = useState('25.2363');
+  const [customOpen, setCustomOpen] = useState(false);
   const [detectedDevice, setDetectedDevice] = useState<InputDeviceStatus>({
     activeDevice: 'kbm',
     gamepadConnected: false,
@@ -257,12 +266,17 @@ export const StartMenuOverlay: React.FC<StartMenuOverlayProps> = ({
             />
           </nav>
 
-          {/* Compact Engine / Status Footer */}
-          <div className="hidden md:flex items-center justify-between border-t border-[#e6e8e3]/10 pt-2.5 text-[10px] uppercase tracking-[0.14em] text-[#9aa396]">
-            <span>SIM TICK: 60HZ DETERMINISTIC</span>
-            <span className="tabular-nums text-[#e6e8e3]/75">
-              {snapshot.targets.length} RANGE TARGETS ACTIVE
-            </span>
+          {/* Compact Engine / Open-Data Attribution Footer */}
+          <div className="hidden md:flex flex-col gap-1 border-t border-[#e6e8e3]/10 pt-2.5 text-[10px] uppercase tracking-[0.14em] text-[#9aa396]">
+            <div className="flex items-center justify-between">
+              <span>SIM TICK: 60HZ DETERMINISTIC</span>
+              <span className="tabular-nums text-[#e6e8e3]/75">
+                {snapshot.targets.length} RANGE TARGETS ACTIVE
+              </span>
+            </div>
+            <div className="text-[8.5px] normal-case tracking-[0.04em] text-[#9aa396]/80">
+              Map Data © OpenStreetMap contributors (ODbL 1.0) · Elevation: Copernicus DEM (CC-BY 4.0) · Imagery: Sentinel-2 cloudless by EOX (CC-BY 4.0)
+            </div>
           </div>
         </div>
 
@@ -330,7 +344,7 @@ export const StartMenuOverlay: React.FC<StartMenuOverlayProps> = ({
                 <span className="text-[#e6e8e3] tabular-nums">{atmosphere.altM}M ASL</span>
               </div>
 
-              <div className="grid grid-cols-3 gap-1">
+              <div className="grid grid-cols-2 gap-1">
                 {DT_Sectors.map((sec) => {
                   const active = sec.id === sector.id;
                   return (
@@ -350,8 +364,70 @@ export const StartMenuOverlay: React.FC<StartMenuOverlayProps> = ({
                 })}
               </div>
 
-              <div className="mt-2 text-[11px] font-semibold text-[#e6e8e3]">{sector.name}</div>
-              <div className="text-[10px] text-[#9aa396]">{sector.theater}</div>
+              <div className="mt-2 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[11px] font-semibold text-[#e6e8e3] truncate">{sector.name}</div>
+                  <div className="text-[10px] text-[#9aa396] truncate">
+                    {sector.theater} · {sector.latDeg.toFixed(4)}°N, {sector.lonDeg.toFixed(4)}°E
+                  </div>
+                </div>
+                {onLoadCustomCoords && (
+                  <button
+                    type="button"
+                    onClick={() => setCustomOpen((p) => !p)}
+                    className="shrink-0 flex items-center gap-1 border border-[#e6e8e3]/20 bg-[#12161b] px-1.5 py-1 text-[9px] font-bold uppercase tracking-[0.1em] text-[#d99b26] hover:border-[#d99b26]/60 cursor-pointer"
+                  >
+                    <Navigation className="h-2.5 w-2.5" />
+                    <span>1:1 GPS</span>
+                  </button>
+                )}
+              </div>
+
+              {osmStatus && (
+                <div className="mt-1.5 border border-[#5a6b48]/40 bg-[#5a6b48]/15 px-2 py-1 text-[9px] font-semibold uppercase tracking-[0.1em] text-[#b9cfa2] truncate">
+                  {osmStatus}
+                </div>
+              )}
+
+              {customOpen && onLoadCustomCoords && (
+                <div className="mt-2 border border-[#e6e8e3]/15 bg-[#0b0e11]/90 p-2 space-y-1.5">
+                  <div className="text-[9px] font-bold uppercase tracking-[0.14em] text-[#9aa396]">
+                    LOAD ANY REAL-WORLD 1:1 OSM LOCATION
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <input
+                      type="text"
+                      value={customLat}
+                      onChange={(e) => setCustomLat(e.target.value)}
+                      placeholder="Lat (e.g. 39.9171)"
+                      className="border border-[#e6e8e3]/20 bg-[#12161b] px-2 py-1 text-[10px] text-[#e6e8e3] tabular-nums"
+                    />
+                    <input
+                      type="text"
+                      value={customLon}
+                      onChange={(e) => setCustomLon(e.target.value)}
+                      placeholder="Lon (e.g. 25.2363)"
+                      className="border border-[#e6e8e3]/20 bg-[#12161b] px-2 py-1 text-[10px] text-[#e6e8e3] tabular-nums"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const lat = Number.parseFloat(customLat);
+                        const lon = Number.parseFloat(customLon);
+                        if (Number.isFinite(lat) && Number.isFinite(lon)) {
+                          onLoadCustomCoords(lat, lon, `Real-World AO (${lat.toFixed(3)}°, ${lon.toFixed(3)}°)`);
+                          setCustomOpen(false);
+                        }
+                      }}
+                      className="flex-1 border border-[#73885c] bg-[#5a6b48]/80 px-2 py-1 text-[9px] font-bold uppercase tracking-[0.12em] text-[#e6e8e3] hover:bg-[#6a7e55] cursor-pointer"
+                    >
+                      STREAM 1:1 OSM + DEM
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {/* Live Atmosphere Summary Grid */}
               <div className="mt-2.5 grid grid-cols-3 gap-1.5 border border-[#e6e8e3]/10 bg-[#0b0e11]/75 p-2 text-[10px] tabular-nums">

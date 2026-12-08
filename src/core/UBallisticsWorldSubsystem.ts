@@ -773,6 +773,7 @@ export class UBallisticsWorldSubsystem {
           const invSpd = 1 / Math.max(1e-6, speed);
           const cosObliquity = Math.abs((p.vx * invSpd) * plateNormalX + (p.vz * invSpd) * plateNormalZ);
 
+          const wasAlive = bestHit.target.alive;
           const res = UTerminalBallistics.resolveAnatomicalTargetHit(
             bestHit.target,
             bestHit.zone,
@@ -780,7 +781,9 @@ export class UBallisticsWorldSubsystem {
             speed,
             p.muzzleVelMs,
             cosObliquity,
+            rng,
           );
+          const killed = bestHit.target.kind === 'anatomical' && wasAlive && !bestHit.target.alive;
           const distFromPlayer = Math.hypot(
             bestHit.hitPos.x - playerPos.x,
             bestHit.hitPos.y - playerPos.y,
@@ -799,7 +802,10 @@ export class UBallisticsWorldSubsystem {
             energyJ: res.kineticEnergyJ,
             tofS: p.age,
             penetrated: res.penetrated,
+            killed,
+            damageApplied: res.damageApplied,
             pos: bestHit.hitPos,
+            impactDir: { x: p.vx * invSpd, y: p.vy * invSpd, z: p.vz * invSpd },
           });
 
           if (bestHit.zone === 'steel') {

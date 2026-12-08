@@ -5,19 +5,30 @@
 // rolling hills/berms outside the firing lanes for Pandolf slope-grade testing.
 // ============================================================================
 
+import { UGeoProjectionSubsystem, type RealWorldDemGrid } from './UGeoProjectionSubsystem';
 import type { Vec3 } from './types';
 
 export type TerrainSurface = 'range_pad' | 'road' | 'grass' | 'rock' | 'mud';
 
 export class UWorldTerrainMath {
   public readonly seed: number;
+  private demGrid: RealWorldDemGrid | null = null;
 
-  constructor(seed = 101) {
+  constructor(seed = 101, demGrid: RealWorldDemGrid | null = null) {
     this.seed = seed;
+    this.demGrid = demGrid;
+  }
+
+  public setDemGrid(demGrid: RealWorldDemGrid | null): void {
+    this.demGrid = demGrid;
+  }
+
+  public hasRealWorldDem(): boolean {
+    return this.demGrid !== null;
   }
 
   public getHeight(x: number, z: number): number {
-    // Smoothly flattened Proving Ground firing corridor along -Z (from z=+28 to z=-840)
+    // Smoothly flattened Proving Ground firing line pad around (0, 4) so targets & benches stay playable even on mountain slopes
     const inCorridorZ = z <= 28 && z >= -850;
     let corridorBlend = 1.0;
     if (inCorridorZ) {
@@ -25,6 +36,16 @@ export class UWorldTerrainMath {
       const zEdge = z > 18 ? (z - 18) / 10 : z < -820 ? (-820 - z) / 30 : 0;
       const radial = Math.min(1, Math.max(distFromLane / 24, zEdge));
       corridorBlend = radial * radial * (3 - 2 * radial); // smoothstep
+    }
+
+    // If a 1:1 real-world DEM grid (AWS Terrarium SRTM / Copernicus) is loaded, sample true terrain elevation!
+    if (this.demGrid) {
+      const realH = UGeoProjectionSubsystem.sampleDemGrid(this.demGrid, x, z);
+      // Keep the immediate firing bench pad gently leveled, preserve 100% real topography everywhere else!
+      const padDist = Math.hypot(x, z - 4);
+      const padBlend = Math.min(1, Math.max(0, (padDist - 16) / 28));
+      const smoothPad = padBlend * padBlend * (3 - 2 * padBlend);
+      return realH * smoothPad;
     }
 
     // Backstop berm behind 800m range line
