@@ -1,3 +1,6 @@
 allowBuilds:
   esbuild: true
   sharp: true
+overrides:
+  # next@15 pins postcss 8.4.31 exactly (open Dependabot alerts); use the patched 8.5.x line like the rest of the tree
+  'next>postcss': '^8.5.23'
