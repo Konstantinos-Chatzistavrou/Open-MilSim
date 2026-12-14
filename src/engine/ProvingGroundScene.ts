@@ -291,6 +291,11 @@ export class ProvingGroundScene {
     return this.modelLoader.getRegistryStats();
   }
 
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  public async configureAssetDecoders(renderer: any): Promise<void> {
+    await this.modelLoader.configureRenderer(renderer);
+  }
+
   /**
    * Applies live 1:1 OpenStreetMap + Copernicus DEM + Sentinel-2 satellite imagery
    * onto the active proving ground, conforming terrain elevation, targets, and 3D structures.
@@ -1944,6 +1949,6 @@ export class ProvingGroundScene {
     this.decalMatSteel?.dispose?.();
     this.decalMatBody?.dispose?.();
     this.pbrFactory.dispose();
-    this.modelLoader.clearCache();
+    this.modelLoader.dispose();
   }
 }
