@@ -71,8 +71,8 @@ export class PhotorealEnvironmentSystem {
   }
 
   public async rebuildGrass(terrain: UWorldTerrainMath, quality: GraphicsQuality, seed = 101): Promise<void> {
-    const buildId = ++this.grassBuildId;
     this.disposeGrass();
+    const buildId = ++this.grassBuildId;
     this.quality = quality;
     if (quality === 'LOW') return;
 
