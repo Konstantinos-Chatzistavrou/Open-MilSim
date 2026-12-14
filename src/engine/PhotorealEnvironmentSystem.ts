@@ -208,7 +208,7 @@ export class PhotorealEnvironmentSystem {
       const texelX = cam ? Math.abs((cam.right - cam.left) / mapWidth) : 1;
       const texelY = cam ? Math.abs((cam.top - cam.bottom) / mapHeight) : 1;
       const playerPos = snapshot.player.position;
-      const target = new THREE.Vector3(playerPos.x, playerPos.y, playerPos.z);
+      const target = new this.THREE.Vector3(playerPos.x, playerPos.y, playerPos.z);
       sunLight.position.set(playerPos.x + dirX * distance, playerPos.y + dirY * distance, playerPos.z + dirZ * distance);
       if (sunLight.target) {
         sunLight.target.position.copy(target);
