@@ -112,7 +112,7 @@ export async function createTriplanarTerrainMaterial(
       uTime.value = elapsedS;
       uWetness.value = snapshot.weather.wetness01;
       // Weather reports standing water in millimetres; map ~0–4 mm to 0–1 for shader thresholds.
-      uPuddleDepth.value = clamp(snapshot.weather.puddleDepthMm / 4, 0, 1);
+      uPuddleDepth.value = Math.min(1, Math.max(0, snapshot.weather.puddleDepthMm / 4));
       uRainRate.value = snapshot.weather.rainMmPerHr;
       uIce.value = snapshot.weather.ice01;
     };
