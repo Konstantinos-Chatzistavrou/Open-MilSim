@@ -593,6 +593,8 @@ export class ProvingGroundScene {
     const steelMat = this.pbrFactory.createMaterial('gunmetal_anodized', { repeatX: 2, repeatY: 2 });
     const concreteMat = this.pbrFactory.createMaterial('concrete_pad', { repeatX: 6, repeatY: 2 });
     const gravelMat = this.pbrFactory.createMaterial('gravel_corridor', { repeatX: 5, repeatY: 16 });
+    this.envSystem.registerWettableMaterial(concreteMat);
+    this.envSystem.registerWettableMaterial(gravelMat);
 
     // Poured concrete firing-line pad
     const concretePad = new THREE.Mesh(new THREE.BoxGeometry(30, 0.18, 9.5), concreteMat);
