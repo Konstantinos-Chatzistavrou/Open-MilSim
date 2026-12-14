@@ -1520,7 +1520,7 @@ export class ProvingGroundScene {
     // 4c. Weather-driven solar lighting, stable shadow frustum, grass wind and wet surfaces
     this.envSystem.update(snapshot, dt, this.sunLight, this.hemiLight);
     if (this.scene.fog) {
-      this.scene.fog.density = Math.max(snapshot.sector.fogDensity, w.fogDensity);
+      this.scene.fog.density = Math.max(snapshot.sector.fogDensity, snapshot.weather.fogDensity);
     }
 
     // 5. Sync Active Ballistic Tracers
