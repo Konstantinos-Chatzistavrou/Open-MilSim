@@ -63,7 +63,7 @@ export class AssetDecoderRegistry {
 
       try {
         const meshoptMod = await import('three/addons/libs/meshopt_decoder.module.js');
-        const decoder = meshoptMod.MeshoptDecoder ?? meshoptMod.default;
+        const decoder = meshoptMod.MeshoptDecoder;
         if (decoder?.ready) await decoder.ready;
         this.meshoptDecoder = decoder ?? null;
       } catch {
