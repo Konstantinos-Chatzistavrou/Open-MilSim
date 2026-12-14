@@ -18,6 +18,7 @@ import { PhotorealEnvironmentSystem } from './PhotorealEnvironmentSystem';
 import { BallisticVFXSystem } from './BallisticVFXSystem';
 import { createTriplanarTerrainMaterial, type TriplanarTerrainHandle } from './TriplanarTerrainShader';
 import { createPhysicalSkyDome, type PhysicalSkyHandle } from './PhysicalSkySystem';
+import { WeaponSurfaceFXSystem } from './WeaponSurfaceFXSystem';
 import { WeaponAnimationController, type WeaponFoleyCue } from './WeaponAnimationController';
 import type { GraphicsQuality } from './WebGPURendererAdapter';
 
@@ -107,6 +108,7 @@ export class ProvingGroundScene {
   private readonly realWorldBuilder: RealWorldMapBuilder;
   private readonly envSystem: PhotorealEnvironmentSystem;
   private readonly vfxSystem: BallisticVFXSystem;
+  private readonly weaponFx: WeaponSurfaceFXSystem;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private realWorldGroup: any = null;
   private activeDemGrid: RealWorldDemGrid | null = null;
@@ -221,6 +223,7 @@ export class ProvingGroundScene {
 
     this.weaponRoot = new THREE.Group();
     this.camera.add(this.weaponRoot);
+    this.weaponFx = new WeaponSurfaceFXSystem(THREE, this.weaponRoot, quality);
 
     this.muzzleLight = new THREE.PointLight(0xffb74d, 0, 10);
     this.muzzleLight.position.set(0.18, -0.1, -0.85);
@@ -975,6 +978,7 @@ export class ProvingGroundScene {
         if (THREE && loadedRig.root.updateMatrixWorld) {
           loadedRig.root.updateMatrixWorld(true);
         }
+        this.weaponFx.bindWeaponRoot(this.weaponRoot, this.muzzleLocalZ);
       })
       .catch(() => {
         // Fallback already active
@@ -1296,6 +1300,7 @@ export class ProvingGroundScene {
     } else {
       this.adsSightAlignY = -(recH * 0.5 + 0.035);
     }
+    this.weaponFx.bindWeaponRoot(this.weaponRoot, this.muzzleLocalZ);
   }
 
   public sync(
@@ -1313,6 +1318,8 @@ export class ProvingGroundScene {
     this.terrainShader?.update(snapshot, dt);
     this.physicalSky?.update(snapshot, dt, this.scene);
     this.syncWeaponModel(snapshot);
+    this.weaponFx.setQuality(quality);
+    this.weaponFx.update(snapshot, dt);
 
     if (options?.weatherParticles !== undefined) {
       this.setWeatherParticlesEnabled(options.weatherParticles);
@@ -1988,6 +1995,7 @@ export class ProvingGroundScene {
   }
 
   public dispose(): void {
+    this.weaponFx.dispose();
     this.terrainShaderGen++;
     this.physicalSkyGen++;
     if (this.physicalSky) {
