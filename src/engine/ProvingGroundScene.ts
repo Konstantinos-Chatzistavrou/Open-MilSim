@@ -14,6 +14,7 @@ import { UWorldTerrainMath } from '../core/UWorldTerrainMath';
 import { ModelAssetLoader } from './ModelAssetLoader';
 import { PBRTextureFactory, type PBRSurfacePreset } from './PBRTextureFactory';
 import { RealWorldMapBuilder } from './RealWorldMapBuilder';
+import { PhotorealEnvironmentSystem } from './PhotorealEnvironmentSystem';
 import { WeaponAnimationController, type WeaponFoleyCue } from './WeaponAnimationController';
 import type { GraphicsQuality } from './WebGPURendererAdapter';
 
@@ -101,6 +102,7 @@ export class ProvingGroundScene {
   public readonly modelLoader: ModelAssetLoader;
   public readonly weaponAnim: WeaponAnimationController;
   private readonly realWorldBuilder: RealWorldMapBuilder;
+  private readonly envSystem: PhotorealEnvironmentSystem;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private realWorldGroup: any = null;
   private activeDemGrid: RealWorldDemGrid | null = null;
@@ -206,6 +208,7 @@ export class ProvingGroundScene {
     this.modelLoader = new ModelAssetLoader(THREE);
     this.weaponAnim = new WeaponAnimationController();
     this.realWorldBuilder = new RealWorldMapBuilder(THREE, this.pbrFactory);
+    this.envSystem = new PhotorealEnvironmentSystem(THREE, this.scene, quality);
 
     this.weaponRoot = new THREE.Group();
     this.camera.add(this.weaponRoot);
@@ -311,6 +314,8 @@ export class ProvingGroundScene {
     this.realWorldGroup = null;
 
     // Clear previous world objects except camera
+    this.envSystem.clearWettableMaterials();
+    this.envSystem.disposeGrass();
     this.clearImpactDecals();
     for (let i = this.scene.children.length - 1; i >= 0; i--) {
       const child = this.scene.children[i];
@@ -357,6 +362,7 @@ export class ProvingGroundScene {
     }
     this.sunLight = sun;
     this.scene.add(sun);
+    this.envSystem.configureSunShadows(sun, quality);
 
     // Subtle cool rim fill from opposite horizon for crisp weapon/steel PBR highlights
     const fillLight = new THREE.DirectionalLight(0x9cb8d9, 0.35);
@@ -403,6 +409,8 @@ export class ProvingGroundScene {
     const terrainMesh = new THREE.Mesh(geo, terrainMat);
     terrainMesh.receiveShadow = true;
     this.scene.add(terrainMesh);
+    this.envSystem.registerWettableMaterial(terrainMat);
+    void this.envSystem.rebuildGrass(terrainMath, quality, snapshot.sector.seed).catch(() => undefined);
 
     // 2. Concrete Firing Line Pad, Gravel Range Apron, Shelter & Shooting Benches (z = +4)
     this.buildFiringLineShelter(terrainMath);
@@ -1497,23 +1505,8 @@ export class ProvingGroundScene {
       }
     }
 
-    // 4c. Sync Open-Grid Dynamic Weather (NOAA sun elevation, cloud darkening, fog density & lightning flash)
-    const w = snapshot.weather;
-    if (this.sunLight && this.hemiLight) {
-      const elRad = (Math.max(4, w.sunElevationDeg) * Math.PI) / 180;
-      const azRad = (w.sunAzimuthDeg * Math.PI) / 180;
-      const rSun = 240;
-      this.sunLight.position.set(
-        Math.sin(azRad) * Math.cos(elRad) * rSun,
-        Math.sin(elRad) * rSun,
-        -Math.cos(azRad) * Math.cos(elRad) * rSun,
-      );
-      const dayFactor = Math.max(0.08, Math.min(1, (w.sunElevationDeg + 4) / 35));
-      const cloudAtten = 1.0 - w.cloudCover * 0.62;
-      const flashBoost = w.lightningFlash01 * 4.2;
-      this.sunLight.intensity = 1.85 * dayFactor * cloudAtten + flashBoost;
-      this.hemiLight.intensity = 0.28 + 0.72 * dayFactor * (1 - w.cloudCover * 0.3) + w.lightningFlash01 * 1.4;
-    }
+    // 4c. Weather-driven solar lighting, stable shadow frustum, grass wind and wet surfaces
+    this.envSystem.update(snapshot, dt, this.sunLight, this.hemiLight);
     if (this.scene.fog) {
       this.scene.fog.density = Math.max(snapshot.sector.fogDensity, w.fogDensity);
     }
@@ -1932,6 +1925,7 @@ export class ProvingGroundScene {
   }
 
   public dispose(): void {
+    this.envSystem.dispose();
     this.clearImpactDecals();
     this.decalGeo?.dispose?.();
     this.decalMatSteel?.dispose?.();
