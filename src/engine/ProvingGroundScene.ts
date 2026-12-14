@@ -16,6 +16,8 @@ import { PBRTextureFactory, type PBRSurfacePreset } from './PBRTextureFactory';
 import { RealWorldMapBuilder } from './RealWorldMapBuilder';
 import { PhotorealEnvironmentSystem } from './PhotorealEnvironmentSystem';
 import { BallisticVFXSystem } from './BallisticVFXSystem';
+import { createTriplanarTerrainMaterial, type TriplanarTerrainHandle } from './TriplanarTerrainShader';
+import { createPhysicalSkyDome, type PhysicalSkyHandle } from './PhysicalSkySystem';
 import { WeaponAnimationController, type WeaponFoleyCue } from './WeaponAnimationController';
 import type { GraphicsQuality } from './WebGPURendererAdapter';
 
@@ -184,6 +186,10 @@ export class ProvingGroundScene {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private bloodPoolMat: any;
   private terrainMathRef: UWorldTerrainMath | null = null;
+  private terrainShader: TriplanarTerrainHandle | null = null;
+  private terrainShaderGen = 0;
+  private physicalSky: PhysicalSkyHandle | null = null;
+  private physicalSkyGen = 0;
   private impactDecals: ImpactDecalEntry[] = [];
   private readonly maxImpactDecals = 32;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -291,6 +297,11 @@ export class ProvingGroundScene {
     return this.modelLoader.getRegistryStats();
   }
 
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  public async configureAssetDecoders(renderer: any): Promise<void> {
+    await this.modelLoader.configureRenderer(renderer);
+  }
+
   /**
    * Applies live 1:1 OpenStreetMap + Copernicus DEM + Sentinel-2 satellite imagery
    * onto the active proving ground, conforming terrain elevation, targets, and 3D structures.
@@ -314,6 +325,16 @@ export class ProvingGroundScene {
 
   public rebuildWorld(snapshot: SimSnapshot, quality: GraphicsQuality): void {
     const THREE = this.THREE;
+    this.terrainShader?.dispose();
+    this.terrainShader = null;
+    this.physicalSkyGen++;
+    if (this.physicalSky) {
+      this.scene.remove(this.physicalSky.mesh);
+      this.physicalSky.dispose();
+      this.physicalSky = null;
+    }
+    const skyGen = ++this.physicalSkyGen;
+    const terrainShaderGen = ++this.terrainShaderGen;
     this.currentSectorId = `${snapshot.sector.id}:${snapshot.sector.latDeg}:${snapshot.sector.lonDeg}`;
     this.realWorldGroup = null;
 
@@ -347,6 +368,18 @@ export class ProvingGroundScene {
 
     // 0. Procedural Atmospheric Sky Dome
     this.buildSkyDome(snapshot);
+    if (quality !== 'LOW') {
+      void createPhysicalSkyDome(THREE, 1100).then((handle) => {
+        if (!handle) return;
+        if (skyGen !== this.physicalSkyGen || !this.scene) {
+          handle.dispose();
+          return;
+        }
+        if (this.skyDomeMesh) this.skyDomeMesh.visible = false;
+        this.scene.add(handle.mesh);
+        this.physicalSky = handle;
+      }).catch(() => undefined);
+    }
 
     // Lighting
     const isBoreal = snapshot.sector.id === 'boreal_bog';
@@ -418,6 +451,22 @@ export class ProvingGroundScene {
     terrainMesh.receiveShadow = true;
     this.scene.add(terrainMesh);
     this.envSystem.registerWettableMaterial(terrainMat);
+    if (quality !== 'LOW') {
+      const sectorPalette = isBoreal
+        ? { grassHex: 0x536568, soilHex: 0x454d52, rockHex: 0x626b70, roadHex: 0x3e454a }
+        : { grassHex: 0x4b5c37, soilHex: 0x524535, rockHex: 0x615f59, roadHex: 0x3b3d3e };
+      void createTriplanarTerrainMaterial(THREE, sectorPalette).then((handle) => {
+        if (!handle) return;
+        if (terrainShaderGen !== this.terrainShaderGen || terrainMesh.parent !== this.scene) {
+          handle.dispose();
+          return;
+        }
+        handle.update(snapshot, 0);
+        terrainMesh.material = handle.material;
+        terrainMat.dispose();
+        this.terrainShader = handle;
+      }).catch(() => undefined);
+    }
     void this.envSystem.rebuildGrass(terrainMath, quality, snapshot.sector.seed).catch(() => undefined);
 
     // 2. Concrete Firing Line Pad, Gravel Range Apron, Shelter & Shooting Benches (z = +4)
@@ -1261,6 +1310,8 @@ export class ProvingGroundScene {
       this.activeDemGrid = null;
       this.rebuildWorld(snapshot, quality);
     }
+    this.terrainShader?.update(snapshot, dt);
+    this.physicalSky?.update(snapshot, dt, this.scene);
     this.syncWeaponModel(snapshot);
 
     if (options?.weatherParticles !== undefined) {
@@ -1937,6 +1988,15 @@ export class ProvingGroundScene {
   }
 
   public dispose(): void {
+    this.terrainShaderGen++;
+    this.physicalSkyGen++;
+    if (this.physicalSky) {
+      this.scene.remove(this.physicalSky.mesh);
+      this.physicalSky.dispose();
+      this.physicalSky = null;
+    }
+    this.terrainShader?.dispose();
+    this.terrainShader = null;
     this.vfxSystem.dispose();
     this.envSystem.dispose();
     this.clearImpactDecals();
@@ -1944,6 +2004,6 @@ export class ProvingGroundScene {
     this.decalMatSteel?.dispose?.();
     this.decalMatBody?.dispose?.();
     this.pbrFactory.dispose();
-    this.modelLoader.clearCache();
+    this.modelLoader.dispose();
   }
 }

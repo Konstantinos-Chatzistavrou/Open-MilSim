@@ -278,6 +278,7 @@ export const GameViewport: React.FC = () => {
         sceneView.setWeatherParticlesEnabled(loaded.graphics.weatherParticles);
         sceneView.setMenuCameraMode(activeOverlayRef.current === 'menu');
         sceneRef.current = sceneView;
+        void sceneView.configureAssetDecoders(handle.renderer);
 
         // Bake a sky/ground environment once so supported PMREM backends can
         // provide broad ambient reflections to metallic scene materials.
