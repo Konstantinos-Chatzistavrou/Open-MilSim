@@ -93,10 +93,8 @@ export async function createWebGPURenderer(
     try {
       const [tsl, bloom, gtao] = await Promise.all([
         import('three/tsl'),
-        // @ts-expect-error Three.js r187 TSL addon is newer than @types/three.
-        import('three/addons/tsl/display/BloomNode.js'),
-        // @ts-expect-error Three.js r187 TSL addon is newer than @types/three.
-        import('three/addons/tsl/display/GTAONode.js'),
+                import('three/addons/tsl/display/BloomNode.js'),
+                import('three/addons/tsl/display/GTAONode.js'),
       ]);
       TSL = tsl;
       bloomFn = bloom.bloom;
