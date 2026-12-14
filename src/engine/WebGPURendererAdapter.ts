@@ -1,12 +1,17 @@
 // ============================================================================
-// LAYER 3A: WebGPURendererAdapter (Three.js r187 WebGPU + WebGL2 Fallback)
-// Client-only module. Completely decoupled from Layer 1 Data & Layer 2 Core.
+// LAYER 3A: WebGPURendererAdapter (Three.js r187 WebGPU + guarded TSL pipeline)
+// Client-only module. Classic WebGL2 remains the final compatibility fallback.
 // ============================================================================
-
 import type * as ThreeTypes from 'three';
 
 export type GraphicsQuality = 'LOW' | 'MEDIUM' | 'HIGH';
-
+export interface PostFXFrameParams {
+  exposure?: number;
+  vignetteStrength?: number;
+  bloomStrength?: number;
+  aoIntensity?: number;
+  wetness01?: number;
+}
 export interface RendererHandle {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   THREE: any;
@@ -15,16 +20,24 @@ export interface RendererHandle {
   isWebGPU: boolean;
   backendLabel: string;
   setQuality: (q: GraphicsQuality) => void;
+  setPostFX: (params: PostFXFrameParams) => void;
+  precompile: (scene: ThreeTypes.Scene, camera: ThreeTypes.Camera) => Promise<void>;
+  bakeEnvironment: (envScene: ThreeTypes.Scene) => ThreeTypes.Texture | null;
   resize: (width: number, height: number) => void;
   render: (scene: ThreeTypes.Scene, camera: ThreeTypes.Camera) => void;
   dispose: () => void;
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
   return Promise.race([
     promise,
-    new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`Timeout after ${ms}ms`)), ms)),
-  ]);
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`Timeout after ${ms}ms`)), ms);
+    }),
+  ]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
 }
 
 export async function createWebGPURenderer(
@@ -34,95 +47,197 @@ export async function createWebGPURenderer(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let THREE: any = null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let TSL: any = null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let bloomFn: any = null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let aoFn: any = null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let renderer: any = null;
   let isWebGPU = false;
+  let nodeRenderer = false;
   let backendLabel = 'WEBGL2 (r187)';
+  let quality = initialQuality;
 
   const hasNavigatorGpu = typeof navigator !== 'undefined' && 'gpu' in navigator;
-
-  // 1. Primary path: Three.js r187 WebGPURenderer (only attempt native WebGPU when navigator.gpu exists)
   try {
     THREE = await withTimeout(import('three/webgpu'), 5000);
-    const webgpuRenderer = new THREE.WebGPURenderer({
-      canvas,
-      forceWebGL: !hasNavigatorGpu,
-      antialias: initialQuality !== 'LOW',
+    const candidate = new THREE.WebGPURenderer({
+      canvas, forceWebGL: !hasNavigatorGpu, antialias: initialQuality !== 'LOW',
       powerPreference: 'high-performance',
     });
-    await withTimeout(webgpuRenderer.init(), 5000);
-    renderer = webgpuRenderer;
-    isWebGPU = Boolean(webgpuRenderer.backend?.isWebGPUBackend);
-    backendLabel = isWebGPU ? 'WEBGPU (r187)' : 'WEBGL2 via WebGPURenderer (r187)';
+    await withTimeout(candidate.init(), 7000);
+    renderer = candidate;
+    nodeRenderer = true;
+    isWebGPU = Boolean(candidate.backend?.isWebGPUBackend);
+    backendLabel = isWebGPU ? 'WEBGPU r187' : 'WEBGL2 Node r187';
   } catch {
-    // 2. Fallback path: WebGPURenderer forced to WebGL2
     try {
       if (!THREE) THREE = await withTimeout(import('three/webgpu'), 5000);
-      const glRenderer = new THREE.WebGPURenderer({
-        canvas,
-        forceWebGL: true,
-        antialias: initialQuality !== 'LOW',
-      });
-      await withTimeout(glRenderer.init(), 5000);
-      renderer = glRenderer;
-      isWebGPU = false;
-      backendLabel = 'WEBGL2 Fallback (r187)';
+      const candidate = new THREE.WebGPURenderer({ canvas, forceWebGL: true, antialias: initialQuality !== 'LOW' });
+      await withTimeout(candidate.init(), 7000);
+      renderer = candidate;
+      nodeRenderer = true;
+      backendLabel = 'WEBGL2 Node Fallback r187';
     } catch {
-      // 3. Final fallback: Classic Three.js WebGLRenderer
       THREE = await import('three');
-      renderer = new THREE.WebGLRenderer({
-        canvas,
-        antialias: initialQuality !== 'LOW',
-        powerPreference: 'high-performance',
-      });
-      isWebGPU = false;
-      backendLabel = 'WEBGL2 Classic (r187)';
+      renderer = new THREE.WebGLRenderer({ canvas, antialias: initialQuality !== 'LOW', powerPreference: 'high-performance' });
+      backendLabel = 'WEBGL2 Classic r187';
     }
   }
 
-  if (renderer.toneMapping !== undefined && THREE.ACESFilmicToneMapping !== undefined) {
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+  // Optional TSL modules are dynamically loaded so older declaration packages
+  // cannot make the application fail at compile time. Any runtime/API mismatch
+  // leaves the renderer on its stable forward-rendering path.
+  if (nodeRenderer) {
+    try {
+      const [tsl, bloom, gtao] = await Promise.all([
+        import('three/tsl'),
+                import('three/addons/tsl/display/BloomNode.js'),
+                import('three/addons/tsl/display/GTAONode.js'),
+      ]);
+      TSL = tsl;
+      bloomFn = bloom.bloom;
+      aoFn = gtao.ao;
+    } catch {
+      TSL = null;
+    }
   }
 
-  const setQuality = (q: GraphicsQuality) => {
-    const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-    const cap = q === 'LOW' ? 1.0 : q === 'MEDIUM' ? 1.4 : 1.85;
-    renderer.setPixelRatio(Math.min(dpr, cap));
-    if (renderer.shadowMap) {
-      renderer.shadowMap.enabled = q === 'HIGH';
-      if (THREE.PCFShadowMap !== undefined) {
-        renderer.shadowMap.type = THREE.PCFShadowMap;
+  if (renderer.toneMapping !== undefined) {
+    renderer.toneMapping = THREE.AgXToneMapping ?? THREE.ACESFilmicToneMapping ?? renderer.toneMapping;
+    renderer.toneMappingExposure = 1.02;
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let pipeline: any = null;
+  let boundScene: ThreeTypes.Scene | null = null;
+  let boundCamera: ThreeTypes.Camera | null = null;
+  let pipelineQuality: GraphicsQuality | null = null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let vignetteUniform: any = null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let aoUniform: any = null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let bloomNode: any = null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let pmrem: any = null;
+  const fx = { exposure: 1.02, vignette: 0.24, bloom: 0.3, ao: 0.8, wetness: 0 };
+
+  const buildPipeline = (scene: ThreeTypes.Scene, camera: ThreeTypes.Camera) => {
+    pipeline = null;
+    bloomNode = null;
+    vignetteUniform = null;
+    aoUniform = null;
+    boundScene = scene;
+    boundCamera = camera;
+    pipelineQuality = quality;
+    if (!nodeRenderer || !TSL || quality === 'LOW') return;
+
+    try {
+      const { pass, mrt, output, emissive, uniform, screenUV, vec2, dot, float, smoothstep, clamp, mix, renderOutput } = TSL;
+      const Ctor = THREE.RenderPipeline ?? THREE.PostProcessing;
+      if (!Ctor || typeof pass !== 'function' || typeof mrt !== 'function') return;
+      const post = new Ctor(renderer);
+      const scenePass = pass(scene, camera);
+      const useAO = quality === 'HIGH' && typeof aoFn === 'function' && typeof TSL.normalView !== 'undefined';
+      scenePass.setMRT(useAO ? mrt({ output, normal: TSL.normalView, emissive }) : mrt({ output, emissive }));
+      let color = scenePass.getTextureNode('output');
+
+      if (useAO) {
+        const aoPass = aoFn(scenePass.getTextureNode('depth'), scenePass.getTextureNode('normal'), camera);
+        if (aoPass?.getTextureNode) {
+          if (aoPass.resolutionScale !== undefined) aoPass.resolutionScale = 0.5;
+          if (aoPass.radius) aoPass.radius.value = 0.45;
+          if (aoPass.scale) aoPass.scale.value = 1.1;
+          aoUniform = uniform(fx.ao);
+          color = color.mul(mix(float(1), aoPass.getTextureNode().r, aoUniform));
+        }
       }
+
+      if (typeof bloomFn === 'function') {
+        bloomNode = bloomFn(scenePass.getTextureNode('emissive'), fx.bloom, 0.42, 0.08);
+        if (bloomNode) color = color.add(bloomNode);
+      }
+
+      vignetteUniform = uniform(fx.vignette);
+      const uv = screenUV.sub(vec2(0.5, 0.5));
+      const radius = dot(uv, uv).sqrt();
+      const mask = float(1).sub(smoothstep(0.38, 0.92, radius).mul(vignetteUniform));
+      const display = renderOutput(color);
+      const graded = clamp(display.rgb.sub(0.5).mul(uniform(1.05)).add(0.5), 0, 1).mul(mask);
+      post.outputColorTransform = false;
+      post.outputNode = TSL.vec4(graded, display.a);
+      pipeline = post;
+    } catch {
+      // Driver or addon incompatibility: direct renderer.render remains available.
+      pipeline = null;
+    }
+  };
+
+  const setQuality = (next: GraphicsQuality) => {
+    quality = next;
+    const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+    renderer.setPixelRatio(Math.min(dpr, next === 'LOW' ? 1 : next === 'MEDIUM' ? 1.5 : 2));
+    if (renderer.shadowMap) {
+      renderer.shadowMap.enabled = next !== 'LOW';
+      if (THREE.PCFSoftShadowMap !== undefined) renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      else if (THREE.PCFShadowMap !== undefined) renderer.shadowMap.type = THREE.PCFShadowMap;
+    }
+    if (boundScene && boundCamera && pipelineQuality !== next) buildPipeline(boundScene, boundCamera);
+  };
+
+  const setPostFX = (params: PostFXFrameParams) => {
+    if (params.exposure !== undefined) {
+      fx.exposure = params.exposure;
+      if (renderer.toneMappingExposure !== undefined) renderer.toneMappingExposure = params.exposure;
+    }
+    if (params.vignetteStrength !== undefined) {
+      fx.vignette = params.vignetteStrength;
+      if (vignetteUniform) vignetteUniform.value = params.vignetteStrength;
+    }
+    if (params.bloomStrength !== undefined) {
+      fx.bloom = params.bloomStrength;
+      if (bloomNode?.strength) bloomNode.strength.value = params.bloomStrength;
+    }
+    if (params.aoIntensity !== undefined) {
+      fx.ao = params.aoIntensity;
+      if (aoUniform) aoUniform.value = params.aoIntensity;
+    }
+    if (params.wetness01 !== undefined) fx.wetness = params.wetness01;
+  };
+
+  const precompile = async (scene: ThreeTypes.Scene, camera: ThreeTypes.Camera) => {
+    if (typeof renderer.compileAsync === 'function') {
+      try { await withTimeout(renderer.compileAsync(scene, camera), 6000); } catch { /* non-fatal shader warm-up */ }
+    }
+  };
+
+  const bakeEnvironment = (envScene: ThreeTypes.Scene): ThreeTypes.Texture | null => {
+    if (!THREE.PMREMGenerator) return null;
+    try {
+      if (!pmrem) pmrem = new THREE.PMREMGenerator(renderer);
+      const target = pmrem.fromScene(envScene, 0.04);
+      return target?.texture ?? null;
+    } catch {
+      return null;
     }
   };
 
   setQuality(initialQuality);
-
   const resize = (width: number, height: number) => {
-    if (width <= 0 || height <= 0) return;
-    renderer.setSize(width, height, false);
+    if (width > 0 && height > 0) renderer.setSize(width, height, false);
   };
-
   const render = (scene: ThreeTypes.Scene, camera: ThreeTypes.Camera) => {
+    if (scene !== boundScene || camera !== boundCamera || pipelineQuality !== quality) buildPipeline(scene, camera);
+    if (pipeline) {
+      try { pipeline.render(); return; } catch { pipeline = null; }
+    }
     renderer.render(scene, camera);
   };
-
   const dispose = () => {
-    try {
-      renderer.dispose?.();
-    } catch {
-      // Ignore cleanup errors on already-lost GPU contexts
-    }
+    try { pmrem?.dispose?.(); pipeline = null; renderer.dispose?.(); } catch { /* lost GPU context */ }
   };
 
-  return {
-    THREE,
-    renderer,
-    isWebGPU,
-    backendLabel,
-    setQuality,
-    resize,
-    render,
-    dispose,
-  };
+  return { THREE, renderer, isWebGPU, backendLabel, setQuality, setPostFX, precompile, bakeEnvironment, resize, render, dispose };
 }

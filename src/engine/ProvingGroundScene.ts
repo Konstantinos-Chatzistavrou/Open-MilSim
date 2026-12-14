@@ -14,6 +14,8 @@ import { UWorldTerrainMath } from '../core/UWorldTerrainMath';
 import { ModelAssetLoader } from './ModelAssetLoader';
 import { PBRTextureFactory, type PBRSurfacePreset } from './PBRTextureFactory';
 import { RealWorldMapBuilder } from './RealWorldMapBuilder';
+import { PhotorealEnvironmentSystem } from './PhotorealEnvironmentSystem';
+import { BallisticVFXSystem } from './BallisticVFXSystem';
 import { WeaponAnimationController, type WeaponFoleyCue } from './WeaponAnimationController';
 import type { GraphicsQuality } from './WebGPURendererAdapter';
 
@@ -101,6 +103,8 @@ export class ProvingGroundScene {
   public readonly modelLoader: ModelAssetLoader;
   public readonly weaponAnim: WeaponAnimationController;
   private readonly realWorldBuilder: RealWorldMapBuilder;
+  private readonly envSystem: PhotorealEnvironmentSystem;
+  private readonly vfxSystem: BallisticVFXSystem;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private realWorldGroup: any = null;
   private activeDemGrid: RealWorldDemGrid | null = null;
@@ -206,6 +210,8 @@ export class ProvingGroundScene {
     this.modelLoader = new ModelAssetLoader(THREE);
     this.weaponAnim = new WeaponAnimationController();
     this.realWorldBuilder = new RealWorldMapBuilder(THREE, this.pbrFactory);
+    this.envSystem = new PhotorealEnvironmentSystem(THREE, this.scene, quality);
+    this.vfxSystem = new BallisticVFXSystem(THREE, this.scene, quality);
 
     this.weaponRoot = new THREE.Group();
     this.camera.add(this.weaponRoot);
@@ -261,6 +267,7 @@ export class ProvingGroundScene {
     if (this.weatherPoints) {
       this.weatherPoints.visible = enabled;
     }
+    this.vfxSystem.setRainEnabled(enabled);
   }
 
   public triggerWeaponInspect(): void {
@@ -311,6 +318,8 @@ export class ProvingGroundScene {
     this.realWorldGroup = null;
 
     // Clear previous world objects except camera
+    this.envSystem.clearWettableMaterials();
+    this.envSystem.disposeGrass();
     this.clearImpactDecals();
     for (let i = this.scene.children.length - 1; i >= 0; i--) {
       const child = this.scene.children[i];
@@ -318,6 +327,10 @@ export class ProvingGroundScene {
         this.scene.remove(child);
       }
     }
+    // Sector rebuild clears ordinary children; reattach the persistent VFX pools.
+    this.vfxSystem.attachToScene();
+    this.vfxSystem.rebuildRainPool(quality);
+    this.vfxSystem.setRainEnabled(this.weatherParticlesEnabled);
     this.targetVisuals.clear();
     this.vehicleVisuals.clear();
     this.tracerPool = [];
@@ -357,6 +370,7 @@ export class ProvingGroundScene {
     }
     this.sunLight = sun;
     this.scene.add(sun);
+    this.envSystem.configureSunShadows(sun, quality);
 
     // Subtle cool rim fill from opposite horizon for crisp weapon/steel PBR highlights
     const fillLight = new THREE.DirectionalLight(0x9cb8d9, 0.35);
@@ -403,6 +417,8 @@ export class ProvingGroundScene {
     const terrainMesh = new THREE.Mesh(geo, terrainMat);
     terrainMesh.receiveShadow = true;
     this.scene.add(terrainMesh);
+    this.envSystem.registerWettableMaterial(terrainMat);
+    void this.envSystem.rebuildGrass(terrainMath, quality, snapshot.sector.seed).catch(() => undefined);
 
     // 2. Concrete Firing Line Pad, Gravel Range Apron, Shelter & Shooting Benches (z = +4)
     this.buildFiringLineShelter(terrainMath);
@@ -585,6 +601,8 @@ export class ProvingGroundScene {
     const steelMat = this.pbrFactory.createMaterial('gunmetal_anodized', { repeatX: 2, repeatY: 2 });
     const concreteMat = this.pbrFactory.createMaterial('concrete_pad', { repeatX: 6, repeatY: 2 });
     const gravelMat = this.pbrFactory.createMaterial('gravel_corridor', { repeatX: 5, repeatY: 16 });
+    this.envSystem.registerWettableMaterial(concreteMat);
+    this.envSystem.registerWettableMaterial(gravelMat);
 
     // Poured concrete firing-line pad
     const concretePad = new THREE.Mesh(new THREE.BoxGeometry(30, 0.18, 9.5), concreteMat);
@@ -1246,7 +1264,7 @@ export class ProvingGroundScene {
     this.syncWeaponModel(snapshot);
 
     if (options?.weatherParticles !== undefined) {
-      this.weatherParticlesEnabled = options.weatherParticles;
+      this.setWeatherParticlesEnabled(options.weatherParticles);
     }
 
     const baseFov = options?.baseFovDeg ?? 68;
@@ -1366,8 +1384,10 @@ export class ProvingGroundScene {
       this.skyDomeMesh.position.set(this.camera.position.x, this.camera.position.y * 0.25, this.camera.position.z);
     }
 
-    // Update live weather particles
+    // Update live weather particles and pooled ballistic / rain VFX.
     this.updateWeatherParticles(snapshot, dt);
+    this.vfxSystem.processEvents(events, snapshot);
+    this.vfxSystem.update(snapshot, dt);
 
     // 2. Wind Flag Orientation & Flutter
     if (this.windFlagPivot) {
@@ -1497,25 +1517,10 @@ export class ProvingGroundScene {
       }
     }
 
-    // 4c. Sync Open-Grid Dynamic Weather (NOAA sun elevation, cloud darkening, fog density & lightning flash)
-    const w = snapshot.weather;
-    if (this.sunLight && this.hemiLight) {
-      const elRad = (Math.max(4, w.sunElevationDeg) * Math.PI) / 180;
-      const azRad = (w.sunAzimuthDeg * Math.PI) / 180;
-      const rSun = 240;
-      this.sunLight.position.set(
-        Math.sin(azRad) * Math.cos(elRad) * rSun,
-        Math.sin(elRad) * rSun,
-        -Math.cos(azRad) * Math.cos(elRad) * rSun,
-      );
-      const dayFactor = Math.max(0.08, Math.min(1, (w.sunElevationDeg + 4) / 35));
-      const cloudAtten = 1.0 - w.cloudCover * 0.62;
-      const flashBoost = w.lightningFlash01 * 4.2;
-      this.sunLight.intensity = 1.85 * dayFactor * cloudAtten + flashBoost;
-      this.hemiLight.intensity = 0.28 + 0.72 * dayFactor * (1 - w.cloudCover * 0.3) + w.lightningFlash01 * 1.4;
-    }
+    // 4c. Weather-driven solar lighting, stable shadow frustum, grass wind and wet surfaces
+    this.envSystem.update(snapshot, dt, this.sunLight, this.hemiLight);
     if (this.scene.fog) {
-      this.scene.fog.density = Math.max(snapshot.sector.fogDensity, w.fogDensity);
+      this.scene.fog.density = Math.max(snapshot.sector.fogDensity, snapshot.weather.fogDensity);
     }
 
     // 5. Sync Active Ballistic Tracers
@@ -1932,6 +1937,8 @@ export class ProvingGroundScene {
   }
 
   public dispose(): void {
+    this.vfxSystem.dispose();
+    this.envSystem.dispose();
     this.clearImpactDecals();
     this.decalGeo?.dispose?.();
     this.decalMatSteel?.dispose?.();
