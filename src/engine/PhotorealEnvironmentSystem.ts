@@ -78,7 +78,7 @@ export class PhotorealEnvironmentSystem {
     if (quality === 'LOW') return;
 
     const THREE = this.THREE;
-    const count = quality === 'HIGH' ? 26000 : 12000;
+    const count = quality === 'HIGH' ? 28000 : 12000;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([
       -0.038, 0, 0, 0.038, 0, 0,
