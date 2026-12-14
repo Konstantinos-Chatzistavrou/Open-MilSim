@@ -9,6 +9,7 @@ import type { GraphicsQuality } from './WebGPURendererAdapter';
 
 const DEG_TO_RAD = Math.PI / 180;
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type WetMaterial = { mat: any; baseRoughness: number; baseColorHex: number };
 
 export class PhotorealEnvironmentSystem {
@@ -198,23 +199,33 @@ export class PhotorealEnvironmentSystem {
       const dirY = Math.sin(elevation);
       const dirZ = -Math.cos(elevation) * Math.cos(azimuth);
 
-      // Snap the light target to the shadow camera's world-space texel footprint.
+      // Stabilize in shadow-camera space: snap the player's projected X/Y to
+      // the actual shadow texel pitch, then transform that point back to world.
       const shadow = sunLight.shadow;
       const cam = shadow?.camera;
       const mapWidth = Math.max(1, shadow?.mapSize?.width || 1024);
       const mapHeight = Math.max(1, shadow?.mapSize?.height || 1024);
       const texelX = cam ? Math.abs((cam.right - cam.left) / mapWidth) : 1;
-      const texelZ = cam ? Math.abs((cam.top - cam.bottom) / mapHeight) : 1;
-      const px = snapshot.player.position.x;
-      const pz = snapshot.player.position.z;
-      const snapX = Math.round(px / Math.max(texelX, 1e-4)) * Math.max(texelX, 1e-4);
-      const snapZ = Math.round(pz / Math.max(texelZ, 1e-4)) * Math.max(texelZ, 1e-4);
-      const snapY = snapshot.player.position.y;
-
-      sunLight.position.set(snapX + dirX * distance, snapY + dirY * distance, snapZ + dirZ * distance);
+      const texelY = cam ? Math.abs((cam.top - cam.bottom) / mapHeight) : 1;
+      const playerPos = snapshot.player.position;
+      const target = new THREE.Vector3(playerPos.x, playerPos.y, playerPos.z);
+      sunLight.position.set(playerPos.x + dirX * distance, playerPos.y + dirY * distance, playerPos.z + dirZ * distance);
       if (sunLight.target) {
-        sunLight.target.position.set(snapX, snapY, snapZ);
+        sunLight.target.position.copy(target);
         sunLight.target.updateMatrixWorld?.(true);
+      }
+      if (cam?.position && cam?.matrixWorld && cam?.matrixWorldInverse) {
+        cam.position.copy(sunLight.position);
+        cam.lookAt(sunLight.target?.position ?? target);
+        cam.updateMatrixWorld?.(true);
+        cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
+        target.applyMatrix4(cam.matrixWorldInverse);
+        target.x = Math.round(target.x / Math.max(texelX, 1e-5)) * Math.max(texelX, 1e-5);
+        target.y = Math.round(target.y / Math.max(texelY, 1e-5)) * Math.max(texelY, 1e-5);
+        target.applyMatrix4(cam.matrixWorld);
+        sunLight.target?.position.copy(target);
+        sunLight.position.set(target.x + dirX * distance, target.y + dirY * distance, target.z + dirZ * distance);
+        sunLight.target?.updateMatrixWorld?.(true);
       }
 
       const lowSun = Math.max(0, Math.min(1, (22 - weather.sunElevationDeg) / 18));
@@ -238,7 +249,10 @@ export class PhotorealEnvironmentSystem {
 
   public disposeGrass(): void {
     ++this.grassBuildId;
-    if (!this.grassMesh) return;
+    if (!this.grassMesh) {
+      this.uTime = this.uWindX = this.uWindZ = null;
+      return;
+    }
     this.scene.remove(this.grassMesh);
     this.grassMesh.geometry?.dispose?.();
     this.grassMesh.material?.dispose?.();
