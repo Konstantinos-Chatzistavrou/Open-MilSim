@@ -67,7 +67,7 @@ export async function createTriplanarTerrainMaterial(
       .add(detailZY.mul(blendX))
       .mul(0.09);
 
-    const rockMask = smoothstep(0.89, 0.72, wn.y);
+    const rockMask = float(1.0).sub(smoothstep(0.72, 0.89, wn.y));
     const inRoadX = float(1.0).sub(smoothstep(21.0, 25.0, abs(wp.x)));
     const inRoadZ = smoothstep(-825.0, -815.0, wp.z)
       .mul(float(1.0).sub(smoothstep(-16.0, -10.0, wp.z)));
@@ -111,7 +111,8 @@ export async function createTriplanarTerrainMaterial(
       elapsedS += Math.max(0, dt);
       uTime.value = elapsedS;
       uWetness.value = snapshot.weather.wetness01;
-      uPuddleDepth.value = snapshot.weather.puddleDepthMm;
+      // Weather reports standing water in millimetres; map ~0–4 mm to 0–1 for shader thresholds.
+      uPuddleDepth.value = clamp(snapshot.weather.puddleDepthMm / 4, 0, 1);
       uRainRate.value = snapshot.weather.rainMmPerHr;
       uIce.value = snapshot.weather.ice01;
     };
