@@ -16,6 +16,7 @@ import { PBRTextureFactory, type PBRSurfacePreset } from './PBRTextureFactory';
 import { RealWorldMapBuilder } from './RealWorldMapBuilder';
 import { PhotorealEnvironmentSystem } from './PhotorealEnvironmentSystem';
 import { BallisticVFXSystem } from './BallisticVFXSystem';
+import { createTriplanarTerrainMaterial, type TriplanarTerrainHandle } from './TriplanarTerrainShader';
 import { WeaponAnimationController, type WeaponFoleyCue } from './WeaponAnimationController';
 import type { GraphicsQuality } from './WebGPURendererAdapter';
 
@@ -184,6 +185,8 @@ export class ProvingGroundScene {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private bloodPoolMat: any;
   private terrainMathRef: UWorldTerrainMath | null = null;
+  private terrainShader: TriplanarTerrainHandle | null = null;
+  private terrainShaderGen = 0;
   private impactDecals: ImpactDecalEntry[] = [];
   private readonly maxImpactDecals = 32;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -319,6 +322,9 @@ export class ProvingGroundScene {
 
   public rebuildWorld(snapshot: SimSnapshot, quality: GraphicsQuality): void {
     const THREE = this.THREE;
+    this.terrainShader?.dispose();
+    this.terrainShader = null;
+    const terrainShaderGen = ++this.terrainShaderGen;
     this.currentSectorId = `${snapshot.sector.id}:${snapshot.sector.latDeg}:${snapshot.sector.lonDeg}`;
     this.realWorldGroup = null;
 
@@ -423,6 +429,22 @@ export class ProvingGroundScene {
     terrainMesh.receiveShadow = true;
     this.scene.add(terrainMesh);
     this.envSystem.registerWettableMaterial(terrainMat);
+    if (quality !== 'LOW') {
+      const sectorPalette = isBoreal
+        ? { grassHex: 0x536568, soilHex: 0x454d52, rockHex: 0x626b70, roadHex: 0x3e454a }
+        : { grassHex: 0x4b5c37, soilHex: 0x524535, rockHex: 0x615f59, roadHex: 0x3b3d3e };
+      void createTriplanarTerrainMaterial(THREE, sectorPalette).then((handle) => {
+        if (!handle) return;
+        if (terrainShaderGen !== this.terrainShaderGen || terrainMesh.parent !== this.scene) {
+          handle.dispose();
+          return;
+        }
+        handle.update(snapshot, 0);
+        terrainMesh.material = handle.material;
+        terrainMat.dispose();
+        this.terrainShader = handle;
+      }).catch(() => undefined);
+    }
     void this.envSystem.rebuildGrass(terrainMath, quality, snapshot.sector.seed).catch(() => undefined);
 
     // 2. Concrete Firing Line Pad, Gravel Range Apron, Shelter & Shooting Benches (z = +4)
@@ -1266,6 +1288,7 @@ export class ProvingGroundScene {
       this.activeDemGrid = null;
       this.rebuildWorld(snapshot, quality);
     }
+    this.terrainShader?.update(snapshot, dt);
     this.syncWeaponModel(snapshot);
 
     if (options?.weatherParticles !== undefined) {
@@ -1942,6 +1965,9 @@ export class ProvingGroundScene {
   }
 
   public dispose(): void {
+    this.terrainShaderGen++;
+    this.terrainShader?.dispose();
+    this.terrainShader = null;
     this.vfxSystem.dispose();
     this.envSystem.dispose();
     this.clearImpactDecals();
