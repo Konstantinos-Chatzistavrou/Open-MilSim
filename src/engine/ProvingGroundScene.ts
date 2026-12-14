@@ -15,6 +15,7 @@ import { ModelAssetLoader } from './ModelAssetLoader';
 import { PBRTextureFactory, type PBRSurfacePreset } from './PBRTextureFactory';
 import { RealWorldMapBuilder } from './RealWorldMapBuilder';
 import { PhotorealEnvironmentSystem } from './PhotorealEnvironmentSystem';
+import { BallisticVFXSystem } from './BallisticVFXSystem';
 import { WeaponAnimationController, type WeaponFoleyCue } from './WeaponAnimationController';
 import type { GraphicsQuality } from './WebGPURendererAdapter';
 
@@ -103,6 +104,7 @@ export class ProvingGroundScene {
   public readonly weaponAnim: WeaponAnimationController;
   private readonly realWorldBuilder: RealWorldMapBuilder;
   private readonly envSystem: PhotorealEnvironmentSystem;
+  private readonly vfxSystem: BallisticVFXSystem;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private realWorldGroup: any = null;
   private activeDemGrid: RealWorldDemGrid | null = null;
@@ -209,6 +211,7 @@ export class ProvingGroundScene {
     this.weaponAnim = new WeaponAnimationController();
     this.realWorldBuilder = new RealWorldMapBuilder(THREE, this.pbrFactory);
     this.envSystem = new PhotorealEnvironmentSystem(THREE, this.scene, quality);
+    this.vfxSystem = new BallisticVFXSystem(THREE, this.scene, quality);
 
     this.weaponRoot = new THREE.Group();
     this.camera.add(this.weaponRoot);
@@ -264,6 +267,7 @@ export class ProvingGroundScene {
     if (this.weatherPoints) {
       this.weatherPoints.visible = enabled;
     }
+    this.vfxSystem.setRainEnabled(enabled);
   }
 
   public triggerWeaponInspect(): void {
@@ -323,6 +327,10 @@ export class ProvingGroundScene {
         this.scene.remove(child);
       }
     }
+    // Sector rebuild clears ordinary children; reattach the persistent VFX pools.
+    this.vfxSystem.attachToScene();
+    this.vfxSystem.rebuildRainPool(quality);
+    this.vfxSystem.setRainEnabled(this.weatherParticlesEnabled);
     this.targetVisuals.clear();
     this.vehicleVisuals.clear();
     this.tracerPool = [];
@@ -1256,7 +1264,7 @@ export class ProvingGroundScene {
     this.syncWeaponModel(snapshot);
 
     if (options?.weatherParticles !== undefined) {
-      this.weatherParticlesEnabled = options.weatherParticles;
+      this.setWeatherParticlesEnabled(options.weatherParticles);
     }
 
     const baseFov = options?.baseFovDeg ?? 68;
@@ -1376,8 +1384,10 @@ export class ProvingGroundScene {
       this.skyDomeMesh.position.set(this.camera.position.x, this.camera.position.y * 0.25, this.camera.position.z);
     }
 
-    // Update live weather particles
+    // Update live weather particles and pooled ballistic / rain VFX.
     this.updateWeatherParticles(snapshot, dt);
+    this.vfxSystem.processEvents(events, snapshot);
+    this.vfxSystem.update(snapshot, dt);
 
     // 2. Wind Flag Orientation & Flutter
     if (this.windFlagPivot) {
@@ -1927,6 +1937,7 @@ export class ProvingGroundScene {
   }
 
   public dispose(): void {
+    this.vfxSystem.dispose();
     this.envSystem.dispose();
     this.clearImpactDecals();
     this.decalGeo?.dispose?.();
