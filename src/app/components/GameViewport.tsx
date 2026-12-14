@@ -279,6 +279,49 @@ export const GameViewport: React.FC = () => {
         sceneView.setMenuCameraMode(activeOverlayRef.current === 'menu');
         sceneRef.current = sceneView;
 
+        // Bake a sky/ground environment once so supported PMREM backends can
+        // provide broad ambient reflections to metallic scene materials.
+        const bakeSkyIBL = () => {
+          const { THREE } = handle;
+          if (!THREE.PMREMGenerator) return;
+          const envScene = new THREE.Scene();
+          const skyGeo = new THREE.SphereGeometry(20, 24, 16);
+          const skyMat = new THREE.MeshBasicMaterial({
+            color: new THREE.Color(sim.getSnapshot().sector.skyHex || '#7fb1df'),
+            side: THREE.BackSide,
+          });
+          envScene.add(new THREE.Mesh(skyGeo, skyMat));
+
+          const groundGeo = new THREE.CircleGeometry(20, 24);
+          groundGeo.rotateX(-Math.PI / 2);
+          const groundMat = new THREE.MeshBasicMaterial({ color: 0x3a3f34 });
+          const ground = new THREE.Mesh(groundGeo, groundMat);
+          ground.position.y = -2;
+          envScene.add(ground);
+
+          const sunGeo = new THREE.SphereGeometry(1.6, 12, 12);
+          const sunMat = new THREE.MeshBasicMaterial({ color: 0xfff4d6 });
+          const sun = new THREE.Mesh(sunGeo, sunMat);
+          sun.position.set(8, 12, -10);
+          envScene.add(sun);
+
+          const envTexture = handle.bakeEnvironment(envScene);
+          if (envTexture) {
+            sceneView.scene.environment = envTexture;
+            if ('environmentIntensity' in sceneView.scene) sceneView.scene.environmentIntensity = 0.85;
+          }
+
+          skyGeo.dispose();
+          skyMat.dispose();
+          groundGeo.dispose();
+          groundMat.dispose();
+          sunGeo.dispose();
+          sunMat.dispose();
+        };
+
+        bakeSkyIBL();
+        void handle.precompile(sceneView.scene, sceneView.camera);
+
         if (pendingGeoPayloadRef.current) {
           sceneView.applyRealWorldMap(
             pendingGeoPayloadRef.current,
@@ -430,6 +473,14 @@ export const GameViewport: React.FC = () => {
             audio.playFoleyCue(cue);
           }
 
+          const sunElevFactor = Math.max(0.15, Math.min(1.0, (snap.weather.sunElevationDeg + 8) / 45));
+          const stormDim = 1.0 - snap.weather.cloudCover * 0.16;
+          const lightningBoost = snap.weather.lightningFlash01 * 0.55;
+          handle.setPostFX({
+            exposure: (0.86 + sunElevFactor * 0.22) * stormDim + lightningBoost,
+            vignetteStrength: snap.player.ads ? 0.42 : 0.24 + snap.physiology.suppression * 0.25,
+            wetness01: snap.weather.wetness01,
+          });
           handle.render(sceneView.scene, sceneView.camera);
 
           // Sync React HUD & live device badge at ~20 Hz
