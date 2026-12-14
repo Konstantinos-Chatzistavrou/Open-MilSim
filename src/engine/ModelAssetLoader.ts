@@ -8,6 +8,7 @@
 
 import assetRegistryJson from '../data/DT_AssetRegistry.json';
 import type { WeaponSpec } from '../data/schemas';
+import { AssetDecoderRegistry } from './AssetDecoderRegistry';
 
 export interface AssetRegistryEntry {
   readonly assetId: string;
@@ -91,6 +92,7 @@ export class ModelAssetLoader {
   private availabilityCache = new Map<string, boolean>();
   private inFlight = new Map<string, Promise<LoadedWeaponRig | null>>();
   private installedManifestPromise: Promise<Set<string>> | null = null;
+  private readonly decoders = new AssetDecoderRegistry();
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   constructor(THREE: any) {
@@ -137,11 +139,23 @@ export class ModelAssetLoader {
     return { assetId, state: 'idle', localGlbPath };
   }
 
+  public async configureRenderer(renderer: unknown): Promise<void> {
+    await this.decoders.init(renderer);
+    if (this.gltfLoaderPromise) {
+      const loader = await this.gltfLoaderPromise;
+      this.decoders.attachToGLTFLoader(loader);
+    }
+  }
+
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private async getLoader(): Promise<any> {
     if (!this.gltfLoaderPromise) {
       this.gltfLoaderPromise = import('three/examples/jsm/loaders/GLTFLoader.js').then(
-        (mod) => new mod.GLTFLoader(),
+        (mod) => {
+          const loader = new mod.GLTFLoader();
+          this.decoders.attachToGLTFLoader(loader);
+          return loader;
+        },
       );
     }
     return this.gltfLoaderPromise;
@@ -227,6 +241,7 @@ export class ModelAssetLoader {
 
         const targetLenM = computeFirstPersonTargetLengthM(weapon, entry ?? undefined);
         const normalized = this.normalizeLoadedModel(gltf.scene, targetLenM, entry?.yawOffsetDeg ?? 0);
+        this.decoders.enhanceLoadedModel(normalized, { isFirstPersonWeapon: true });
         this.prototypeCache.set(assetId, normalized);
         return this.instantiateRigFromPrototype(normalized, entry);
       } catch {
@@ -335,5 +350,12 @@ export class ModelAssetLoader {
     this.prototypeCache.clear();
     this.availabilityCache.clear();
     this.inFlight.clear();
+  }
+
+  public dispose(): void {
+    this.clearCache();
+    this.decoders.dispose();
+    this.gltfLoaderPromise = null;
+    this.installedManifestPromise = null;
   }
 }
