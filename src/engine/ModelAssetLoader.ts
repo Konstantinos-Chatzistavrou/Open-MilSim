@@ -93,6 +93,7 @@ export class ModelAssetLoader {
   private inFlight = new Map<string, Promise<LoadedWeaponRig | null>>();
   private installedManifestPromise: Promise<Set<string>> | null = null;
   private readonly decoders = new AssetDecoderRegistry();
+  private decoderConfigPromise: Promise<void> | null = null;
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   constructor(THREE: any) {
@@ -140,15 +141,22 @@ export class ModelAssetLoader {
   }
 
   public async configureRenderer(renderer: unknown): Promise<void> {
-    await this.decoders.init(renderer);
-    if (this.gltfLoaderPromise) {
-      const loader = await this.gltfLoaderPromise;
-      this.decoders.attachToGLTFLoader(loader);
+    if (!this.decoderConfigPromise) {
+      this.decoderConfigPromise = (async () => {
+        await this.decoders.init(renderer);
+        if (this.gltfLoaderPromise) {
+          const loader = await this.gltfLoaderPromise;
+          this.decoders.attachToGLTFLoader(loader);
+        }
+      })();
     }
+    await this.decoderConfigPromise;
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private async getLoader(): Promise<any> {
+    // Renderer-specific KTX2 support must be ready before the first GLB request starts.
+    if (this.decoderConfigPromise) await this.decoderConfigPromise;
     if (!this.gltfLoaderPromise) {
       this.gltfLoaderPromise = import('three/examples/jsm/loaders/GLTFLoader.js').then(
         (mod) => {
@@ -355,6 +363,7 @@ export class ModelAssetLoader {
   public dispose(): void {
     this.clearCache();
     this.decoders.dispose();
+    this.decoderConfigPromise = null;
     this.gltfLoaderPromise = null;
     this.installedManifestPromise = null;
   }
