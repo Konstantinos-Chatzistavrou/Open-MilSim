@@ -12,6 +12,9 @@ interface SmokeParticle {
   vx: number; vy: number; vz: number; age: number; life: number;
   startScale: number; endScale: number; r: number; g: number; b: number;
 }
+interface BlastParticle {
+  active: boolean; x: number; y: number; z: number; age: number; life: number; radius: number;
+}
 interface SparkParticle {
   active: boolean; x: number; y: number; z: number;
   vx: number; vy: number; vz: number; age: number; life: number;
@@ -25,6 +28,9 @@ export class BallisticVFXSystem {
   private readonly scene: any;
   private readonly maxSmoke = 220;
   private readonly maxSparks = 280;
+  private readonly maxBlasts = 8;
+  private readonly blasts: BlastParticle[] = [];
+  private blastCursor = 0;
   private readonly smoke: SmokeParticle[] = [];
   private readonly sparks: SparkParticle[] = [];
   private smokeCursor = 0;
@@ -33,6 +39,8 @@ export class BallisticVFXSystem {
   private smokeMesh: any = null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private sparkMesh: any = null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private blastMesh: any = null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private rainMesh: any = null;
   private rainData: Float32Array | null = null;
@@ -58,6 +66,7 @@ export class BallisticVFXSystem {
       active: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0,
       age: 0, life: 1, startScale: 0.2, endScale: 1, r: 0.7, g: 0.7, b: 0.7,
     });
+    for (let i = 0; i < this.maxBlasts; i++) this.blasts.push({ active: false, x: 0, y: 0, z: 0, age: 0, life: 0.8, radius: 3 });
     for (let i = 0; i < this.maxSparks; i++) this.sparks.push({
       active: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0,
       age: 0, life: 0.4, scale: 0.04, gravity: 9.81, r: 1, g: 0.75, b: 0.3,
@@ -103,17 +112,29 @@ export class BallisticVFXSystem {
     this.sparkMesh.frustumCulled = false;
     this.sparkMesh.castShadow = false;
     this.sparkMesh.instanceMatrix.setUsage?.(T.DynamicDrawUsage);
+    const blastGeo = new T.SphereGeometry(1, 12, 8);
+    const blastMat = new T.MeshStandardMaterial({
+      color: 0xff8a24, emissive: 0xff4b12, emissiveIntensity: 4.5,
+      roughness: 0.65, transparent: true, opacity: 0.92, depthWrite: false,
+    });
+    this.blastMesh = new T.InstancedMesh(blastGeo, blastMat, this.maxBlasts);
+    this.blastMesh.frustumCulled = false;
+    this.blastMesh.castShadow = false;
+    this.blastMesh.instanceMatrix.setUsage?.(T.DynamicDrawUsage);
     for (let i = 0; i < this.maxSmoke; i++) this.smokeMesh.setMatrixAt(i, this.hiddenMatrix);
     for (let i = 0; i < this.maxSparks; i++) this.sparkMesh.setMatrixAt(i, this.hiddenMatrix);
+    for (let i = 0; i < this.maxBlasts; i++) this.blastMesh.setMatrixAt(i, this.hiddenMatrix);
     this.smokeMesh.instanceMatrix.needsUpdate = true;
     this.sparkMesh.instanceMatrix.needsUpdate = true;
-    this.scene.add(this.smokeMesh, this.sparkMesh);
+    this.blastMesh.instanceMatrix.needsUpdate = true;
+    this.scene.add(this.smokeMesh, this.sparkMesh, this.blastMesh);
   }
 
   /** Reattach persistent pools after ProvingGroundScene clears sector children. */
   public attachToScene(): void {
     if (this.smokeMesh && this.smokeMesh.parent !== this.scene) this.scene.add(this.smokeMesh);
     if (this.sparkMesh && this.sparkMesh.parent !== this.scene) this.scene.add(this.sparkMesh);
+    if (this.blastMesh && this.blastMesh.parent !== this.scene) this.scene.add(this.blastMesh);
     if (this.rainMesh && this.rainMesh.parent !== this.scene) this.scene.add(this.rainMesh);
   }
 
@@ -174,6 +195,13 @@ export class BallisticVFXSystem {
     p.scale = scale; p.gravity = gravity; p.r = r; p.g = g; p.b = b;
   }
 
+  private spawnBlast(pos: Vec3, radius: number): void {
+    const p = this.blasts[this.blastCursor];
+    this.blastCursor = (this.blastCursor + 1) % this.maxBlasts;
+    p.active = true; p.x = pos.x; p.y = pos.y; p.z = pos.z; p.age = 0;
+    p.life = 0.78; p.radius = radius;
+  }
+
   public processEvents(events: readonly SimEvent[], _snapshot: SimSnapshot): void {
     for (const ev of events) {
       if (ev.type === 'GUNSHOT') {
@@ -204,6 +232,7 @@ export class BallisticVFXSystem {
           0.9, 0.18 + Math.random() * 0.24, 1, 0.82, 0.42);
       } else if (ev.type === 'EXPLOSION') {
         const radius = Math.max(3, ev.lethalRadiusM);
+        this.spawnBlast(ev.pos, radius);
         for (let i = 0; i < 22; i++) this.spawnSmoke({
           x: ev.pos.x + (Math.random() - 0.5) * radius * 0.45,
           y: ev.pos.y + 0.3, z: ev.pos.z + (Math.random() - 0.5) * radius * 0.45,
@@ -283,6 +312,33 @@ export class BallisticVFXSystem {
       if (this.sparkMesh.instanceColor) this.sparkMesh.instanceColor.needsUpdate = true;
     }
 
+    let blastDirty = false;
+    for (let i = 0; i < this.maxBlasts; i++) {
+      const p = this.blasts[i];
+      if (!p.active) continue;
+      blastDirty = true;
+      p.age += dt;
+      if (p.age >= p.life) {
+        p.active = false;
+        this.blastMesh.setMatrixAt(i, this.hiddenMatrix);
+        continue;
+      }
+      const t = p.age / p.life;
+      const scale = p.radius * (0.22 + t * 0.9) * (1 - t * 0.72);
+      this.dummy.position.set(p.x, p.y, p.z);
+      this.dummy.scale.setScalar(Math.max(0.001, scale));
+      this.dummy.rotation.set(0, 0, 0);
+      this.dummy.updateMatrix();
+      this.blastMesh.setMatrixAt(i, this.dummy.matrix);
+      const heat = 1 - t;
+      this.color.setRGB(1, 0.24 + heat * 0.42, 0.04 + heat * 0.12);
+      this.blastMesh.setColorAt(i, this.color);
+    }
+    if (blastDirty) {
+      this.blastMesh.instanceMatrix.needsUpdate = true;
+      if (this.blastMesh.instanceColor) this.blastMesh.instanceColor.needsUpdate = true;
+    }
+
     if (this.rainMesh && this.rainData && this.rainCount > 0) {
       const intensity = this.rainEnabled ? Math.min(1, w.rainMmPerHr / 16) : 0;
       if (intensity <= 0.02) this.rainMesh.visible = false;
@@ -322,14 +378,14 @@ export class BallisticVFXSystem {
   }
 
   public dispose(): void {
-    for (const mesh of [this.smokeMesh, this.sparkMesh, this.rainMesh]) {
+    for (const mesh of [this.smokeMesh, this.sparkMesh, this.blastMesh, this.rainMesh]) {
       if (!mesh) continue;
       this.scene.remove(mesh);
       mesh.geometry?.dispose?.();
       mesh.material?.map?.dispose?.();
       mesh.material?.dispose?.();
     }
-    this.smokeMesh = null; this.sparkMesh = null; this.rainMesh = null;
+    this.smokeMesh = null; this.sparkMesh = null; this.blastMesh = null; this.rainMesh = null;
     this.rainData = null;
   }
 }
