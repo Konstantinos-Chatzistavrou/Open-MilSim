@@ -19,6 +19,7 @@ import { BallisticVFXSystem } from './BallisticVFXSystem';
 import { createTriplanarTerrainMaterial, type TriplanarTerrainHandle } from './TriplanarTerrainShader';
 import { createPhysicalSkyDome, type PhysicalSkyHandle } from './PhysicalSkySystem';
 import { WeaponSurfaceFXSystem } from './WeaponSurfaceFXSystem';
+import { VolumetricAtmosphereSystem } from './VolumetricAtmosphereSystem';
 import { WeaponAnimationController, type WeaponFoleyCue } from './WeaponAnimationController';
 import type { GraphicsQuality } from './WebGPURendererAdapter';
 
@@ -107,6 +108,7 @@ export class ProvingGroundScene {
   public readonly weaponAnim: WeaponAnimationController;
   private readonly realWorldBuilder: RealWorldMapBuilder;
   private readonly envSystem: PhotorealEnvironmentSystem;
+  private readonly volumetricAtmo: VolumetricAtmosphereSystem;
   private readonly vfxSystem: BallisticVFXSystem;
   private readonly weaponFx: WeaponSurfaceFXSystem;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -219,6 +221,7 @@ export class ProvingGroundScene {
     this.weaponAnim = new WeaponAnimationController();
     this.realWorldBuilder = new RealWorldMapBuilder(THREE, this.pbrFactory);
     this.envSystem = new PhotorealEnvironmentSystem(THREE, this.scene, quality);
+    this.volumetricAtmo = new VolumetricAtmosphereSystem(THREE, this.scene, quality);
     this.vfxSystem = new BallisticVFXSystem(THREE, this.scene, quality);
 
     this.weaponRoot = new THREE.Group();
@@ -471,6 +474,9 @@ export class ProvingGroundScene {
       }).catch(() => undefined);
     }
     void this.envSystem.rebuildGrass(terrainMath, quality, snapshot.sector.seed).catch(() => undefined);
+    if (this.terrainMathRef) {
+      void this.volumetricAtmo.rebuild(this.terrainMathRef, quality, snapshot.sector.seed).catch(() => undefined);
+    }
 
     // 2. Concrete Firing Line Pad, Gravel Range Apron, Shelter & Shooting Benches (z = +4)
     this.buildFiringLineShelter(terrainMath);
@@ -1577,6 +1583,7 @@ export class ProvingGroundScene {
 
     // 4c. Weather-driven solar lighting, stable shadow frustum, grass wind and wet surfaces
     this.envSystem.update(snapshot, dt, this.sunLight, this.hemiLight);
+    this.volumetricAtmo.update(snapshot, dt);
     if (this.scene.fog) {
       this.scene.fog.density = Math.max(snapshot.sector.fogDensity, snapshot.weather.fogDensity);
     }
@@ -1996,6 +2003,7 @@ export class ProvingGroundScene {
 
   public dispose(): void {
     this.weaponFx.dispose();
+    this.volumetricAtmo.dispose();
     this.terrainShaderGen++;
     this.physicalSkyGen++;
     if (this.physicalSky) {
