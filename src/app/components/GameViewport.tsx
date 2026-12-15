@@ -372,6 +372,7 @@ export const GameViewport: React.FC = () => {
         }
 
         let lastTimeMs = performance.now();
+        let adaptedExposureGain = 1.0;
         let accumulator = 0;
         let hudSyncCounter = 0;
 
@@ -513,11 +514,19 @@ export const GameViewport: React.FC = () => {
             audio.playFoleyCue(cue);
           }
 
-          const sunElevFactor = Math.max(0.15, Math.min(1.0, (snap.weather.sunElevationDeg + 8) / 45));
+          const sunElevFactor = Math.max(0.0, Math.min(1.0, (snap.weather.sunElevationDeg + 6) / 50));
           const stormDim = 1.0 - snap.weather.cloudCover * 0.16;
-          const lightningBoost = snap.weather.lightningFlash01 * 0.55;
+          // Bright sun and lightning pull exposure down; overcast and dusk lift it.
+          const targetExposureGain = Math.max(
+            0.88,
+            Math.min(1.14, 1.14 - sunElevFactor * 0.26 + snap.weather.cloudCover * 0.06 - snap.weather.lightningFlash01 * 0.10),
+          );
+          const adaptationAlpha = 1.0 - Math.exp(-rawDt * 1.8);
+          adaptedExposureGain += (targetExposureGain - adaptedExposureGain) * adaptationAlpha;
           handle.setPostFX({
-            exposure: (0.86 + sunElevFactor * 0.22) * stormDim + lightningBoost,
+            exposure: (0.86 + sunElevFactor * 0.22) * stormDim,
+            exposureGain: adaptedExposureGain,
+            microContrast: 0.22,
             vignetteStrength: snap.player.ads ? 0.42 : 0.24 + snap.physiology.suppression * 0.25,
             suppression01: snap.physiology.suppression,
             trauma01: Math.max(
