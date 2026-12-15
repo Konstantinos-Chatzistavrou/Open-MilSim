@@ -5,6 +5,7 @@ import { FIXED_SIM_DT, SimulationWorld } from '@/core';
 import type { AtmosphereConfig, OpenGridWeatherPreset, RealWorldMapPayload, SimEvent, SimSnapshot } from '@/core';
 import {
   AcousticAudioEngine,
+  SpatialBallisticAudioSystem,
   createWebGPURenderer,
   DEFAULT_USER_SETTINGS,
   InputController,
@@ -41,6 +42,7 @@ export const GameViewport: React.FC = () => {
   const simRef = useRef<SimulationWorld | null>(null);
   const inputRef = useRef<InputController | null>(null);
   const audioRef = useRef<AcousticAudioEngine | null>(null);
+  const spatialAudioRef = useRef<SpatialBallisticAudioSystem | null>(null);
   const rendererRef = useRef<RendererHandle | null>(null);
   const sceneRef = useRef<ProvingGroundScene | null>(null);
   const settingsRef = useRef<UserSettings>(DEFAULT_USER_SETTINGS);
@@ -82,6 +84,7 @@ export const GameViewport: React.FC = () => {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.code !== 'KeyN' || event.repeat || activeOverlayRef.current !== 'none') return;
+      spatialAudioRef.current?.unlock();
       event.preventDefault();
       const next = nextVisionMode(visionMode);
       setVisionMode(next);
@@ -98,6 +101,7 @@ export const GameViewport: React.FC = () => {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.code !== 'KeyL' || event.repeat || activeOverlayRef.current !== 'none') return;
+      spatialAudioRef.current?.unlock();
       event.preventDefault();
       const next = nextLaserMode(laserMode);
       setLaserMode(next);
@@ -266,6 +270,7 @@ export const GameViewport: React.FC = () => {
     const sim = new SimulationWorld('thessalia_range', 'role_rifleman');
     const input = new InputController();
     const audio = new AcousticAudioEngine();
+    const spatialAudio = new SpatialBallisticAudioSystem();
 
     input.applySettings(loaded);
     input.enabled = false; // starts on Start Menu
@@ -274,10 +279,14 @@ export const GameViewport: React.FC = () => {
     simRef.current = sim;
     inputRef.current = input;
     audioRef.current = audio;
+    spatialAudioRef.current = spatialAudio;
 
     input.attach(canvas, (locked) => {
       setPointerLocked(locked);
-      if (locked) audio.unlock();
+      if (locked) {
+        audio.unlock();
+        spatialAudio.unlock();
+      }
     });
 
     const initialSnap = sim.getSnapshot();
@@ -434,6 +443,8 @@ export const GameViewport: React.FC = () => {
           }
 
           const snap = sim.getSnapshot();
+          spatialAudio.processEvents(frameEvents, snap);
+          spatialAudio.update(snap);
           const optic = snap.weapon.weapon.optics[snap.weapon.opticIndex] ?? snap.weapon.weapon.optics[0];
           input.activeMagnification = snap.player.ads ? optic.magnification : 1.0;
 
@@ -572,6 +583,8 @@ export const GameViewport: React.FC = () => {
       window.removeEventListener('resize', handleResize);
       input.detach();
       audio.dispose();
+      spatialAudio.dispose();
+      spatialAudioRef.current = null;
       sceneRef.current?.dispose();
       rendererRef.current?.dispose();
     };
@@ -580,6 +593,7 @@ export const GameViewport: React.FC = () => {
   const handleCanvasClick = () => {
     if (activeOverlay !== 'none') return;
     audioRef.current?.unlock();
+    spatialAudioRef.current?.unlock();
     if (!isTouchDevice) {
       inputRef.current?.requestPointerLock();
     }
