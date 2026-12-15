@@ -15,3 +15,4 @@ export * from './RangefinderTelemetry';
 export * from './DynamicCombatLightingSystem';
 export * from './ProceduralCoverWeatheringShader';
 export * from './BallisticQualificationSystem';
+export * from './FirstPersonBodyPresenceSystem';
