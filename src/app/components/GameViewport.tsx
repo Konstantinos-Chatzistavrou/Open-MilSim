@@ -20,6 +20,8 @@ import {
   type TacticalVisionMode,
   type TacticalLaserMode,
   type UserSettings,
+  computeRangefinderReadout,
+  type RangefinderReadout,
 } from '@/engine';
 import { ArmoryModal } from './ArmoryModal';
 import { DopeCardModal } from './DopeCardModal';
@@ -27,6 +29,7 @@ import { MobileTouchControls } from './MobileTouchControls';
 import { SettingsModal } from './SettingsModal';
 import { StartMenuOverlay, type InputDeviceStatus } from './StartMenuOverlay';
 import { TacticalHUD, type HitMarkerState, type KillConfirmationBanner } from './TacticalHUD';
+import { TacticalRangefinderHUD } from './TacticalRangefinderHUD';
 import { UE58ExportModal } from './UE58ExportModal';
 
 interface FeedMsg {
@@ -50,6 +53,8 @@ export const GameViewport: React.FC = () => {
   const feedIdRef = useRef(1);
 
   const [snapshot, setSnapshot] = useState<SimSnapshot | null>(null);
+  const [showTacticalHud, setShowTacticalHud] = useState(true);
+  const [hudReadout, setHudReadout] = useState<RangefinderReadout | null>(null);
   const [backendLabel, setBackendLabel] = useState('INITIALIZING WEBGPU...');
   const [pointerLocked, setPointerLocked] = useState(false);
   const [activeOverlay, setActiveOverlay] = useState<ActiveOverlay>('menu');
@@ -96,6 +101,17 @@ export const GameViewport: React.FC = () => {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [visionMode, pushFeed]);
+
+  // H toggles the tactical compass, rangefinder and minimap without touching the renderer.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.code !== 'KeyH' || event.repeat || activeOverlayRef.current !== 'none') return;
+      event.preventDefault();
+      setShowTacticalHud((visible) => !visible);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   // L cycles the weapon-mounted PEQ-15 between OFF, visible green, and NVG-only IR.
   useEffect(() => {
@@ -387,6 +403,7 @@ export const GameViewport: React.FC = () => {
         let adaptedExposureGain = 1.0;
         let accumulator = 0;
         let hudSyncCounter = 0;
+        let lastRangefinderUpdateMs = -Infinity;
 
         const frame = (nowMs: number) => {
           if (disposed) return;
@@ -447,6 +464,16 @@ export const GameViewport: React.FC = () => {
           }
 
           const snap = sim.getSnapshot();
+          if (nowMs - lastRangefinderUpdateMs >= 100) {
+            lastRangefinderUpdateMs = nowMs;
+            setHudReadout(
+              computeRangefinderReadout(
+                snap,
+                sceneView.getTerrainMath(),
+                snap.weapon.effectiveMuzzleVelMs,
+              ),
+            );
+          }
           spatialAudio.processEvents(frameEvents, snap);
           spatialAudio.update(snap);
           const optic = snap.weapon.weapon.optics[snap.weapon.opticIndex] ?? snap.weapon.weapon.optics[0];
@@ -622,6 +649,14 @@ export const GameViewport: React.FC = () => {
         onClick={handleCanvasClick}
         className="block h-full w-full cursor-crosshair"
       />
+
+      {snapshot && activeOverlay === 'none' && hudReadout && (
+        <TacticalRangefinderHUD
+          snapshot={snapshot}
+          readout={hudReadout}
+          visible={showTacticalHud}
+        />
+      )}
 
       {/* Live Arma Reforger x WARDOGS Tactical HUD (visible while deployed) */}
       {snapshot && activeOverlay !== 'menu' && (
