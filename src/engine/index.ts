@@ -11,3 +11,4 @@ export * from './BallisticDecalAndBrassSystem';
 export * from './ProceduralWeaponMotionSystem';
 export * from './TacticalOpticsAndLaserSystem';
 export * from './SpatialBallisticAudioSystem';
+export * from './RangefinderTelemetry';
