@@ -376,6 +376,7 @@ export class ProvingGroundScene {
     this.realWorldGroup = null;
 
     // Invalidate any pending weathering shader build before replacing the world.
+    for (const entry of this.weatherableCoverMeshes) entry.mesh.material = entry.originalMaterial;
     this.weatheredCover?.dispose();
     this.weatheredCover = null;
     const coverGen = ++this.weatheredCoverGen;
@@ -2080,6 +2081,7 @@ export class ProvingGroundScene {
     this.decalBrassSystem.dispose();
     this.combatLighting.dispose();
     this.weatheredCoverGen++;
+    for (const entry of this.weatherableCoverMeshes) entry.mesh.material = entry.originalMaterial;
     this.weatheredCover?.dispose();
     this.weatheredCover = null;
     this.weatherableCoverMeshes = [];
