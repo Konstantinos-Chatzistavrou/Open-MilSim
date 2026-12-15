@@ -5,3 +5,4 @@ export * from './RealWorldMapBuilder';
 export * from './AcousticAudioEngine';
 export * from './InputController';
 export * from './TacticalVisionNodes';
+export * from './InstancedFoliageSystem';
