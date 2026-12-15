@@ -31,6 +31,10 @@ export class WeaponSurfaceFXSystem {
   private mirageGen = 0;
   private muzzleLocalZ = -0.65;
 
+  private isLowQuality(): boolean {
+    return this.quality === 'LOW';
+  }
+
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   constructor(THREE: any, weaponRoot: any, quality: GraphicsQuality = 'MEDIUM') {
     this.THREE = THREE;
@@ -115,7 +119,7 @@ export class WeaponSurfaceFXSystem {
       mesh.rotation.y = Math.PI * 0.5;
       mesh.visible = false;
       mesh.renderOrder = 5;
-      if (gen !== this.mirageGen || this.quality === 'LOW') {
+      if (gen !== this.mirageGen || this.isLowQuality()) {
         geo.dispose?.();
         mat.dispose?.();
         return;
