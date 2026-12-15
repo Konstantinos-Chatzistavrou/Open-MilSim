@@ -7,3 +7,4 @@ export * from './InputController';
 export * from './TacticalVisionNodes';
 export * from './InstancedFoliageSystem';
 export * from './VehicleSurfaceFXSystem';
+export * from './BallisticDecalAndBrassSystem';
