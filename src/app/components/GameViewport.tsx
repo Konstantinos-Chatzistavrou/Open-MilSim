@@ -11,7 +11,10 @@ import {
   loadUserSettings,
   ProvingGroundScene,
   saveUserSettings,
+  nextVisionMode,
+  visionModeLabel,
   type RendererHandle,
+  type TacticalVisionMode,
   type UserSettings,
 } from '@/engine';
 import { ArmoryModal } from './ArmoryModal';
@@ -55,6 +58,7 @@ export const GameViewport: React.FC = () => {
     gamepadName: null,
   });
   const [feedMessages, setFeedMessages] = useState<FeedMsg[]>([]);
+  const [visionMode, setVisionMode] = useState<TacticalVisionMode>('normal');
   const [hitMarker, setHitMarker] = useState<HitMarkerState | null>(null);
   const [killBanner, setKillBanner] = useState<KillConfirmationBanner | null>(null);
   const [confirmedKills, setConfirmedKills] = useState(0);
@@ -69,6 +73,21 @@ export const GameViewport: React.FC = () => {
     const id = feedIdRef.current++;
     setFeedMessages((prev) => [...prev.slice(-8), { id, text, tone }]);
   }, []);
+
+  // N cycles the live post-processing mode without rebuilding the render pipeline.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.code !== 'KeyN' || event.repeat || activeOverlayRef.current !== 'none') return;
+      event.preventDefault();
+      const next = nextVisionMode(visionMode);
+      setVisionMode(next);
+      rendererRef.current?.setPostFX({ visionMode: next });
+      audioRef.current?.playFoleyCue('ui_click');
+      pushFeed(visionModeLabel(next), 'info');
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [visionMode, pushFeed]);
 
   const loadRealWorldSectorData = useCallback(
     async (latDeg: number, lonDeg: number, radiusM: number, sectorId: string, name: string) => {
