@@ -2014,6 +2014,10 @@ export class ProvingGroundScene {
     this.vehicleVisuals.set(v.instanceId, { root, body, wheelPivots, wheelMeshes });
   }
 
+  public getTerrainMath(): UWorldTerrainMath | null {
+    return this.terrainMathRef;
+  }
+
   public dispose(): void {
     this.weaponFx.dispose();
     this.laserSystem.dispose();
