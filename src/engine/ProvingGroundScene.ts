@@ -24,6 +24,7 @@ import { InstancedFoliageSystem } from './InstancedFoliageSystem';
 import { VehicleSurfaceFXSystem } from './VehicleSurfaceFXSystem';
 import { BallisticDecalAndBrassSystem } from './BallisticDecalAndBrassSystem';
 import { DynamicCombatLightingSystem } from './DynamicCombatLightingSystem';
+import { FirstPersonBodyPresenceSystem } from './FirstPersonBodyPresenceSystem';
 import { createWeatheredCoverMaterials, type WeatheredMaterialHandle } from './ProceduralCoverWeatheringShader';
 import { TacticalOpticsAndLaserSystem, type TacticalLaserMode } from './TacticalOpticsAndLaserSystem';
 import type { TacticalVisionMode } from './TacticalVisionNodes';
@@ -121,6 +122,7 @@ export class ProvingGroundScene {
   private readonly vehicleFx: VehicleSurfaceFXSystem;
   private readonly decalBrassSystem: BallisticDecalAndBrassSystem;
   private readonly combatLighting: DynamicCombatLightingSystem;
+  private readonly bodyPresence: FirstPersonBodyPresenceSystem;
   private weatheredCover: WeatheredMaterialHandle | null = null;
   private weatheredCoverGen = 0;
   private weatheredCoverQuality: GraphicsQuality = 'LOW';
@@ -244,6 +246,7 @@ export class ProvingGroundScene {
     this.vehicleFx = new VehicleSurfaceFXSystem(THREE, this.scene, quality);
     this.decalBrassSystem = new BallisticDecalAndBrassSystem(THREE, this.scene, quality);
     this.combatLighting = new DynamicCombatLightingSystem(THREE, this.scene, quality);
+    this.bodyPresence = new FirstPersonBodyPresenceSystem(THREE, this.scene, quality);
     this.vfxSystem = new BallisticVFXSystem(THREE, this.scene, quality);
 
     this.weaponRoot = new THREE.Group();
@@ -403,6 +406,8 @@ export class ProvingGroundScene {
     this.decalBrassSystem.reattachToScene();
     this.combatLighting.setQuality(quality);
     this.combatLighting.reattachToScene();
+    this.bodyPresence.setQuality(quality);
+    this.bodyPresence.reattachToScene();
     this.laserSystem.reattachToScene();
     this.vfxSystem.rebuildRainPool(quality);
     this.vfxSystem.setRainEnabled(this.weatherParticlesEnabled);
@@ -1396,6 +1401,8 @@ export class ProvingGroundScene {
     this.vehicleFx.setQuality(quality);
     this.vehicleFx.update(snapshot, dt);
     this.decalBrassSystem.setQuality(quality);
+    this.bodyPresence.setQuality(quality);
+    this.bodyPresence.update(snapshot, dt);
     this.combatLighting.setQuality(quality);
     this.combatLighting.processEvents(events);
     this.combatLighting.update(dt);
@@ -2103,6 +2110,7 @@ export class ProvingGroundScene {
     this.vehicleFx.dispose();
     this.decalBrassSystem.dispose();
     this.combatLighting.dispose();
+    this.bodyPresence.dispose();
     this.weatheredCoverGen++;
     for (const entry of this.weatherableCoverMeshes) entry.mesh.material = entry.originalMaterial;
     this.weatheredCover?.dispose();
