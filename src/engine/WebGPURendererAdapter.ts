@@ -142,7 +142,7 @@ export async function createWebGPURenderer(
     boundScene = scene;
     boundCamera = camera;
     pipelineQuality = quality;
-    if (!nodeRenderer || !TSL || (quality === 'LOW' && fx.visionMode === 'normal')) return;
+    if (!nodeRenderer || !TSL) return;
 
     try {
       const { pass, mrt, output, emissive, uniform, screenUV, vec2, dot, float, smoothstep, clamp, mix, renderOutput } = TSL;
@@ -221,9 +221,6 @@ export async function createWebGPURenderer(
     if (params.visionMode !== undefined) {
       fx.visionMode = params.visionMode;
       if (visionModeUniform) visionModeUniform.value = visionModeToIndex(params.visionMode);
-      if (params.visionMode !== 'normal' && quality === 'LOW' && !pipeline && boundScene && boundCamera) {
-        buildPipeline(boundScene, boundCamera);
-      }
     }
   };
 
