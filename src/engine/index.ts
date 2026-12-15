@@ -13,3 +13,4 @@ export * from './TacticalOpticsAndLaserSystem';
 export * from './SpatialBallisticAudioSystem';
 export * from './RangefinderTelemetry';
 export * from './DynamicCombatLightingSystem';
+export * from './ProceduralCoverWeatheringShader';
