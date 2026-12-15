@@ -23,6 +23,8 @@ import { VolumetricAtmosphereSystem } from './VolumetricAtmosphereSystem';
 import { InstancedFoliageSystem } from './InstancedFoliageSystem';
 import { VehicleSurfaceFXSystem } from './VehicleSurfaceFXSystem';
 import { BallisticDecalAndBrassSystem } from './BallisticDecalAndBrassSystem';
+import { TacticalOpticsAndLaserSystem, type TacticalLaserMode } from './TacticalOpticsAndLaserSystem';
+import type { TacticalVisionMode } from './TacticalVisionNodes';
 import { WeaponAnimationController, type WeaponFoleyCue } from './WeaponAnimationController';
 import type { GraphicsQuality } from './WebGPURendererAdapter';
 
@@ -117,6 +119,7 @@ export class ProvingGroundScene {
   private readonly decalBrassSystem: BallisticDecalAndBrassSystem;
   private readonly vfxSystem: BallisticVFXSystem;
   private readonly weaponFx: WeaponSurfaceFXSystem;
+  private readonly laserSystem: TacticalOpticsAndLaserSystem;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private realWorldGroup: any = null;
   private activeDemGrid: RealWorldDemGrid | null = null;
@@ -236,6 +239,7 @@ export class ProvingGroundScene {
     this.weaponRoot = new THREE.Group();
     this.camera.add(this.weaponRoot);
     this.weaponFx = new WeaponSurfaceFXSystem(THREE, this.weaponRoot, quality);
+    this.laserSystem = new TacticalOpticsAndLaserSystem(THREE, this.scene, this.weaponRoot, quality);
 
     this.muzzleLight = new THREE.PointLight(0xffb74d, 0, 10);
     this.muzzleLight.position.set(0.18, -0.1, -0.85);
@@ -270,6 +274,14 @@ export class ProvingGroundScene {
     });
 
     this.rebuildWorld(snapshot, quality);
+  }
+
+  public setLaserMode(mode: TacticalLaserMode): void {
+    this.laserSystem.setLaserMode(mode);
+  }
+
+  public setVisionMode(mode: TacticalVisionMode): void {
+    this.laserSystem.setVisionMode(mode);
   }
 
   public setMenuCameraMode(active: boolean): void {
@@ -370,6 +382,7 @@ export class ProvingGroundScene {
     this.decalBrassSystem.setQuality(quality);
     this.decalBrassSystem.clearAll();
     this.decalBrassSystem.reattachToScene();
+    this.laserSystem.reattachToScene();
     this.vfxSystem.rebuildRainPool(quality);
     this.vfxSystem.setRainEnabled(this.weatherParticlesEnabled);
     this.targetVisuals.clear();
@@ -960,6 +973,7 @@ export class ProvingGroundScene {
           loadedRig.root.updateMatrixWorld(true);
         }
         this.weaponFx.bindWeaponRoot(this.weaponRoot, this.muzzleLocalZ);
+        this.laserSystem.bindWeaponRoot(this.weaponRoot, this.muzzleLocalZ);
       })
       .catch(() => {
         // Fallback already active
@@ -1282,6 +1296,7 @@ export class ProvingGroundScene {
       this.adsSightAlignY = -(recH * 0.5 + 0.035);
     }
     this.weaponFx.bindWeaponRoot(this.weaponRoot, this.muzzleLocalZ);
+    this.laserSystem.bindWeaponRoot(this.weaponRoot, this.muzzleLocalZ);
   }
 
   public sync(
@@ -1306,6 +1321,8 @@ export class ProvingGroundScene {
     this.decalBrassSystem.setQuality(quality);
     this.decalBrassSystem.processEvents(events, snapshot);
     this.decalBrassSystem.update(this.terrainMathRef, dt);
+    this.laserSystem.setQuality(quality);
+    this.laserSystem.update(snapshot, this.terrainMathRef);
 
     if (options?.weatherParticles !== undefined) {
       this.setWeatherParticlesEnabled(options.weatherParticles);
@@ -1984,6 +2001,7 @@ export class ProvingGroundScene {
 
   public dispose(): void {
     this.weaponFx.dispose();
+    this.laserSystem.dispose();
     this.volumetricAtmo.dispose();
     this.foliageSystem.dispose();
     this.vehicleFx.dispose();
