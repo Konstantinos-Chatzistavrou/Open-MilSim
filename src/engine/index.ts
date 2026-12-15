@@ -9,3 +9,4 @@ export * from './InstancedFoliageSystem';
 export * from './VehicleSurfaceFXSystem';
 export * from './BallisticDecalAndBrassSystem';
 export * from './ProceduralWeaponMotionSystem';
+export * from './TacticalOpticsAndLaserSystem';
