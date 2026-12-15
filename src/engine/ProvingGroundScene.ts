@@ -1379,12 +1379,10 @@ export class ProvingGroundScene {
       const targetVmY = (p.ads ? this.adsSightAlignY : -0.185) - h.bobOffsetY + h.inertiaPitchRad * 0.22 + pose.posOffset.y;
       const targetVmZ = (p.ads ? -0.26 : -0.43) + h.weaponKickBackM + pose.posOffset.z;
 
-      this.weaponRoot.position.x += (targetVmX - this.weaponRoot.position.x) * Math.min(1, dt * 20);
-      this.weaponRoot.position.y += (targetVmY - this.weaponRoot.position.y) * Math.min(1, dt * 20);
-      this.weaponRoot.position.z += (targetVmZ - this.weaponRoot.position.z) * Math.min(1, dt * 26);
-      this.weaponRoot.position.x += motion.posX;
-      this.weaponRoot.position.y += motion.posY;
-      this.weaponRoot.position.z += motion.posZ;
+      // Blend procedural offsets into the base pose before smoothing (never accumulate offsets).
+      this.weaponRoot.position.x += (targetVmX + motion.posX - this.weaponRoot.position.x) * Math.min(1, dt * 20);
+      this.weaponRoot.position.y += (targetVmY + motion.posY - this.weaponRoot.position.y) * Math.min(1, dt * 20);
+      this.weaponRoot.position.z += (targetVmZ + motion.posZ - this.weaponRoot.position.z) * Math.min(1, dt * 26);
 
       // Decoupled weapon pitch/yaw/roll + multi-stage animation rotation
       const sightLagPitch = h.weaponPitchRad - h.cameraPitchRad;
