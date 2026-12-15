@@ -21,6 +21,7 @@ import { createPhysicalSkyDome, type PhysicalSkyHandle } from './PhysicalSkySyst
 import { WeaponSurfaceFXSystem } from './WeaponSurfaceFXSystem';
 import { VolumetricAtmosphereSystem } from './VolumetricAtmosphereSystem';
 import { InstancedFoliageSystem } from './InstancedFoliageSystem';
+import { VehicleSurfaceFXSystem } from './VehicleSurfaceFXSystem';
 import { WeaponAnimationController, type WeaponFoleyCue } from './WeaponAnimationController';
 import type { GraphicsQuality } from './WebGPURendererAdapter';
 
@@ -111,6 +112,7 @@ export class ProvingGroundScene {
   private readonly envSystem: PhotorealEnvironmentSystem;
   private readonly volumetricAtmo: VolumetricAtmosphereSystem;
   private readonly foliageSystem: InstancedFoliageSystem;
+  private readonly vehicleFx: VehicleSurfaceFXSystem;
   private readonly vfxSystem: BallisticVFXSystem;
   private readonly weaponFx: WeaponSurfaceFXSystem;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -225,6 +227,7 @@ export class ProvingGroundScene {
     this.envSystem = new PhotorealEnvironmentSystem(THREE, this.scene, quality);
     this.volumetricAtmo = new VolumetricAtmosphereSystem(THREE, this.scene, quality);
     this.foliageSystem = new InstancedFoliageSystem(THREE, this.scene);
+    this.vehicleFx = new VehicleSurfaceFXSystem(THREE, this.scene, quality);
     this.vfxSystem = new BallisticVFXSystem(THREE, this.scene, quality);
 
     this.weaponRoot = new THREE.Group();
@@ -359,6 +362,8 @@ export class ProvingGroundScene {
     }
     // Sector rebuild clears ordinary children; reattach the persistent VFX pools.
     this.vfxSystem.attachToScene();
+    this.vehicleFx.setQuality(quality);
+    this.vehicleFx.reattachToScene();
     this.vfxSystem.rebuildRainPool(quality);
     this.vfxSystem.setRainEnabled(this.weatherParticlesEnabled);
     this.targetVisuals.clear();
@@ -1290,6 +1295,8 @@ export class ProvingGroundScene {
     this.syncWeaponModel(snapshot);
     this.weaponFx.setQuality(quality);
     this.weaponFx.update(snapshot, dt);
+    this.vehicleFx.setQuality(quality);
+    this.vehicleFx.update(snapshot, dt);
 
     if (options?.weatherParticles !== undefined) {
       this.setWeatherParticlesEnabled(options.weatherParticles);
@@ -1970,6 +1977,7 @@ export class ProvingGroundScene {
     this.weaponFx.dispose();
     this.volumetricAtmo.dispose();
     this.foliageSystem.dispose();
+    this.vehicleFx.dispose();
     this.terrainShaderGen++;
     this.physicalSkyGen++;
     if (this.physicalSky) {
