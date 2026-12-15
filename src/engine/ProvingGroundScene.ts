@@ -24,6 +24,7 @@ import { InstancedFoliageSystem } from './InstancedFoliageSystem';
 import { VehicleSurfaceFXSystem } from './VehicleSurfaceFXSystem';
 import { BallisticDecalAndBrassSystem } from './BallisticDecalAndBrassSystem';
 import { WeaponAnimationController, type WeaponFoleyCue } from './WeaponAnimationController';
+import { ProceduralWeaponMotionSystem } from './ProceduralWeaponMotionSystem';
 import type { GraphicsQuality } from './WebGPURendererAdapter';
 
 export { ModelAssetLoader } from './ModelAssetLoader';
@@ -117,6 +118,7 @@ export class ProvingGroundScene {
   private readonly decalBrassSystem: BallisticDecalAndBrassSystem;
   private readonly vfxSystem: BallisticVFXSystem;
   private readonly weaponFx: WeaponSurfaceFXSystem;
+  private readonly weaponMotion = new ProceduralWeaponMotionSystem();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private realWorldGroup: any = null;
   private activeDemGrid: RealWorldDemGrid | null = null;
@@ -339,6 +341,7 @@ export class ProvingGroundScene {
   }
 
   public rebuildWorld(snapshot: SimSnapshot, quality: GraphicsQuality): void {
+    this.weaponMotion.reset();
     const THREE = this.THREE;
     this.terrainShader?.dispose();
     this.terrainShader = null;
@@ -1330,6 +1333,14 @@ export class ProvingGroundScene {
     } else {
       const p = snapshot.player;
       const h = p.handling;
+      const ads01 = p.ads ? 1 : 0;
+      this.weaponMotion.processEvents(events, snapshot, ads01);
+      const motion = this.weaponMotion.update(snapshot, dt, {
+        ads01,
+        moveSpeedMs: p.speedMs,
+        stamina01: snapshot.physiology.stamina,
+        breathHold: p.holdingBreath,
+      });
       const leanX = Math.cos(p.yawRad) * (p.lean * 0.28);
       const leanZ = -Math.sin(p.yawRad) * (p.lean * 0.28);
       const slideRoll = p.sliding ? 0.13 * Math.sin(Math.min(1, p.slideProgress * 1.4) * Math.PI * 0.85) : 0;
@@ -1343,9 +1354,9 @@ export class ProvingGroundScene {
       const effYaw = p.yawRad + h.cameraYawRad + (p.ads ? p.swayOffsetX : 0);
       const effPitch = p.pitchRad + h.cameraPitchRad + (p.ads ? p.swayOffsetY : 0);
       this.camera.rotation.order = 'YXZ';
-      this.camera.rotation.y = effYaw;
-      this.camera.rotation.x = effPitch;
-      this.camera.rotation.z = -p.lean * 0.12 + slideRoll + h.weaponRollRad * 0.18;
+      this.camera.rotation.y = effYaw + motion.camShakeYaw;
+      this.camera.rotation.x = effPitch + motion.camShakePitch;
+      this.camera.rotation.z = -p.lean * 0.12 + slideRoll + h.weaponRollRad * 0.18 + motion.camShakeRoll;
 
       const optic = snapshot.weapon.weapon.optics[snapshot.weapon.opticIndex] ?? snapshot.weapon.weapon.optics[0];
       const targetFov = p.ads ? optic.fovDeg : baseFov + slideFovBoost;
@@ -1368,9 +1379,10 @@ export class ProvingGroundScene {
       const targetVmY = (p.ads ? this.adsSightAlignY : -0.185) - h.bobOffsetY + h.inertiaPitchRad * 0.22 + pose.posOffset.y;
       const targetVmZ = (p.ads ? -0.26 : -0.43) + h.weaponKickBackM + pose.posOffset.z;
 
-      this.weaponRoot.position.x += (targetVmX - this.weaponRoot.position.x) * Math.min(1, dt * 20);
-      this.weaponRoot.position.y += (targetVmY - this.weaponRoot.position.y) * Math.min(1, dt * 20);
-      this.weaponRoot.position.z += (targetVmZ - this.weaponRoot.position.z) * Math.min(1, dt * 26);
+      // Blend procedural offsets into the base pose before smoothing (never accumulate offsets).
+      this.weaponRoot.position.x += (targetVmX + motion.posX - this.weaponRoot.position.x) * Math.min(1, dt * 20);
+      this.weaponRoot.position.y += (targetVmY + motion.posY - this.weaponRoot.position.y) * Math.min(1, dt * 20);
+      this.weaponRoot.position.z += (targetVmZ + motion.posZ - this.weaponRoot.position.z) * Math.min(1, dt * 26);
 
       // Decoupled weapon pitch/yaw/roll + multi-stage animation rotation
       const sightLagPitch = h.weaponPitchRad - h.cameraPitchRad;
@@ -1378,6 +1390,9 @@ export class ProvingGroundScene {
       this.weaponRoot.rotation.x = sightLagPitch * 1.85 + h.inertiaPitchRad * 0.9 + pose.rotOffset.x;
       this.weaponRoot.rotation.y = sightLagYaw * 1.45 + h.inertiaYawRad * 1.1 + pose.rotOffset.y;
       this.weaponRoot.rotation.z = h.weaponRollRad * 0.85 - h.inertiaYawRad * 0.6 + pose.rotOffset.z;
+      this.weaponRoot.rotation.x += motion.rotX;
+      this.weaponRoot.rotation.y += motion.rotY;
+      this.weaponRoot.rotation.z += motion.rotZ;
 
       // Apply sub-part keyframed animations (bolt/slide, magazine, shotgun pump, LMG cover/break barrel)
       if (this.boltMesh) {
