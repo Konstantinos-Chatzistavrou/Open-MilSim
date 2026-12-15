@@ -22,6 +22,7 @@ import { WeaponSurfaceFXSystem } from './WeaponSurfaceFXSystem';
 import { VolumetricAtmosphereSystem } from './VolumetricAtmosphereSystem';
 import { InstancedFoliageSystem } from './InstancedFoliageSystem';
 import { VehicleSurfaceFXSystem } from './VehicleSurfaceFXSystem';
+import { BallisticDecalAndBrassSystem } from './BallisticDecalAndBrassSystem';
 import { WeaponAnimationController, type WeaponFoleyCue } from './WeaponAnimationController';
 import type { GraphicsQuality } from './WebGPURendererAdapter';
 
@@ -113,6 +114,7 @@ export class ProvingGroundScene {
   private readonly volumetricAtmo: VolumetricAtmosphereSystem;
   private readonly foliageSystem: InstancedFoliageSystem;
   private readonly vehicleFx: VehicleSurfaceFXSystem;
+  private readonly decalBrassSystem: BallisticDecalAndBrassSystem;
   private readonly vfxSystem: BallisticVFXSystem;
   private readonly weaponFx: WeaponSurfaceFXSystem;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -228,6 +230,7 @@ export class ProvingGroundScene {
     this.volumetricAtmo = new VolumetricAtmosphereSystem(THREE, this.scene, quality);
     this.foliageSystem = new InstancedFoliageSystem(THREE, this.scene);
     this.vehicleFx = new VehicleSurfaceFXSystem(THREE, this.scene, quality);
+    this.decalBrassSystem = new BallisticDecalAndBrassSystem(THREE, this.scene, quality);
     this.vfxSystem = new BallisticVFXSystem(THREE, this.scene, quality);
 
     this.weaponRoot = new THREE.Group();
@@ -364,6 +367,9 @@ export class ProvingGroundScene {
     this.vfxSystem.attachToScene();
     this.vehicleFx.setQuality(quality);
     this.vehicleFx.reattachToScene();
+    this.decalBrassSystem.setQuality(quality);
+    this.decalBrassSystem.clearAll();
+    this.decalBrassSystem.reattachToScene();
     this.vfxSystem.rebuildRainPool(quality);
     this.vfxSystem.setRainEnabled(this.weatherParticlesEnabled);
     this.targetVisuals.clear();
@@ -1297,6 +1303,9 @@ export class ProvingGroundScene {
     this.weaponFx.update(snapshot, dt);
     this.vehicleFx.setQuality(quality);
     this.vehicleFx.update(snapshot, dt);
+    this.decalBrassSystem.setQuality(quality);
+    this.decalBrassSystem.processEvents(events, snapshot);
+    this.decalBrassSystem.update(this.terrainMathRef, dt);
 
     if (options?.weatherParticles !== undefined) {
       this.setWeatherParticlesEnabled(options.weatherParticles);
@@ -1978,6 +1987,7 @@ export class ProvingGroundScene {
     this.volumetricAtmo.dispose();
     this.foliageSystem.dispose();
     this.vehicleFx.dispose();
+    this.decalBrassSystem.dispose();
     this.terrainShaderGen++;
     this.physicalSkyGen++;
     if (this.physicalSky) {
