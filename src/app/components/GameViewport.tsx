@@ -499,6 +499,20 @@ export const GameViewport: React.FC = () => {
           handle.setPostFX({
             exposure: (0.86 + sunElevFactor * 0.22) * stormDim + lightningBoost,
             vignetteStrength: snap.player.ads ? 0.42 : 0.24 + snap.physiology.suppression * 0.25,
+            suppression01: snap.physiology.suppression,
+            trauma01: Math.max(
+              0,
+              Math.min(
+                1,
+                Math.max(
+                  1 - snap.physiology.bloodMl / 5000,
+                  (snap.physiology.shockClass - 1) / 3,
+                ),
+              ),
+            ),
+            rainLens01: curSettings.graphics.weatherParticles && !snap.player.inVehicleId
+              ? Math.min(1, snap.weather.rainMmPerHr / 14)
+              : 0,
             wetness01: snap.weather.wetness01,
           });
           handle.render(sceneView.scene, sceneView.camera);

@@ -4,6 +4,7 @@
 // ============================================================================
 import type * as ThreeTypes from 'three';
 import { applyTacticalVisionNode, visionModeToIndex, type TacticalVisionMode } from './TacticalVisionNodes';
+import { applyCombatTraumaNode } from './CombatTraumaPostFXNodes';
 
 export type GraphicsQuality = 'LOW' | 'MEDIUM' | 'HIGH';
 export interface PostFXFrameParams {
@@ -12,6 +13,9 @@ export interface PostFXFrameParams {
   bloomStrength?: number;
   aoIntensity?: number;
   wetness01?: number;
+  suppression01?: number;
+  trauma01?: number;
+  rainLens01?: number;
   visionMode?: TacticalVisionMode;
 }
 export interface RendererHandle {
@@ -124,13 +128,21 @@ export async function createWebGPURenderer(
   let bloomNode: any = null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let pmrem: any = null;
-  const fx: { exposure: number; vignette: number; bloom: number; ao: number; wetness: number; visionMode: TacticalVisionMode } = {
-    exposure: 1.02, vignette: 0.24, bloom: 0.3, ao: 0.8, wetness: 0, visionMode: 'normal',
+  const fx: { exposure: number; vignette: number; bloom: number; ao: number; wetness: number; suppression: number; trauma: number; rainLens: number; visionMode: TacticalVisionMode } = {
+    exposure: 1.02, vignette: 0.24, bloom: 0.3, ao: 0.8, wetness: 0, suppression: 0, trauma: 0, rainLens: 0, visionMode: 'normal',
   };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let visionModeUniform: any = null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let visionTimeUniform: any = null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let suppressionUniform: any = null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let traumaUniform: any = null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let rainLensUniform: any = null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let traumaTimeUniform: any = null;
 
   const buildPipeline = (scene: ThreeTypes.Scene, camera: ThreeTypes.Camera) => {
     pipeline = null;
@@ -139,6 +151,10 @@ export async function createWebGPURenderer(
     aoUniform = null;
     visionModeUniform = null;
     visionTimeUniform = null;
+    suppressionUniform = null;
+    traumaUniform = null;
+    rainLensUniform = null;
+    traumaTimeUniform = null;
     boundScene = scene;
     boundCamera = camera;
     pipelineQuality = quality;
@@ -172,6 +188,10 @@ export async function createWebGPURenderer(
 
       visionModeUniform = uniform(visionModeToIndex(fx.visionMode));
       visionTimeUniform = uniform(0);
+      suppressionUniform = uniform(fx.suppression);
+      traumaUniform = uniform(fx.trauma);
+      rainLensUniform = uniform(fx.rainLens);
+      traumaTimeUniform = uniform(0);
       vignetteUniform = uniform(fx.vignette);
       const uv = screenUV.sub(vec2(0.5, 0.5));
       const radius = dot(uv, uv).sqrt();
@@ -179,7 +199,13 @@ export async function createWebGPURenderer(
       const display = renderOutput(color);
       const graded = clamp(display.rgb.sub(0.5).mul(uniform(1.05)).add(0.5), 0, 1).mul(mask);
       post.outputColorTransform = false;
-      const visionGraded = applyTacticalVisionNode(TSL, graded, visionModeUniform, visionTimeUniform);
+      const traumaGraded = applyCombatTraumaNode(TSL, graded, {
+        uSuppression: suppressionUniform,
+        uTrauma: traumaUniform,
+        uRainLens: rainLensUniform,
+        uTime: traumaTimeUniform,
+      });
+      const visionGraded = applyTacticalVisionNode(TSL, traumaGraded, visionModeUniform, visionTimeUniform);
       post.outputNode = TSL.vec4(visionGraded, display.a);
       pipeline = post;
     } catch {
@@ -218,6 +244,18 @@ export async function createWebGPURenderer(
       if (aoUniform) aoUniform.value = params.aoIntensity;
     }
     if (params.wetness01 !== undefined) fx.wetness = params.wetness01;
+    if (params.suppression01 !== undefined) {
+      fx.suppression = params.suppression01;
+      if (suppressionUniform) suppressionUniform.value = params.suppression01;
+    }
+    if (params.trauma01 !== undefined) {
+      fx.trauma = params.trauma01;
+      if (traumaUniform) traumaUniform.value = params.trauma01;
+    }
+    if (params.rainLens01 !== undefined) {
+      fx.rainLens = params.rainLens01;
+      if (rainLensUniform) rainLensUniform.value = params.rainLens01;
+    }
     if (params.visionMode !== undefined) {
       fx.visionMode = params.visionMode;
       if (visionModeUniform) visionModeUniform.value = visionModeToIndex(params.visionMode);
@@ -248,6 +286,7 @@ export async function createWebGPURenderer(
   const render = (scene: ThreeTypes.Scene, camera: ThreeTypes.Camera) => {
     if (scene !== boundScene || camera !== boundCamera || pipelineQuality !== quality) buildPipeline(scene, camera);
     if (visionModeUniform && visionModeUniform.value > 0.5 && visionTimeUniform) visionTimeUniform.value += 0.016;
+    if ((traumaUniform?.value > 0.01 || rainLensUniform?.value > 0.01) && traumaTimeUniform) traumaTimeUniform.value += 0.016;
     if (pipeline) {
       try { pipeline.render(); return; } catch { pipeline = null; }
     }
