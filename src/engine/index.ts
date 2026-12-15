@@ -14,3 +14,4 @@ export * from './SpatialBallisticAudioSystem';
 export * from './RangefinderTelemetry';
 export * from './DynamicCombatLightingSystem';
 export * from './ProceduralCoverWeatheringShader';
+export * from './BallisticQualificationSystem';
