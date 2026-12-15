@@ -5,6 +5,8 @@ import { FIXED_SIM_DT, SimulationWorld } from '@/core';
 import type { AtmosphereConfig, OpenGridWeatherPreset, RealWorldMapPayload, SimEvent, SimSnapshot } from '@/core';
 import {
   AcousticAudioEngine,
+  BallisticQualificationSystem,
+  type QualificationState,
   SpatialBallisticAudioSystem,
   createWebGPURenderer,
   DEFAULT_USER_SETTINGS,
@@ -30,6 +32,7 @@ import { SettingsModal } from './SettingsModal';
 import { StartMenuOverlay, type InputDeviceStatus } from './StartMenuOverlay';
 import { TacticalHUD, type HitMarkerState, type KillConfirmationBanner } from './TacticalHUD';
 import { TacticalRangefinderHUD } from './TacticalRangefinderHUD';
+import { QualificationRangeHUD } from './QualificationRangeHUD';
 import { UE58ExportModal } from './UE58ExportModal';
 
 interface FeedMsg {
@@ -48,6 +51,7 @@ export const GameViewport: React.FC = () => {
   const spatialAudioRef = useRef<SpatialBallisticAudioSystem | null>(null);
   const rendererRef = useRef<RendererHandle | null>(null);
   const sceneRef = useRef<ProvingGroundScene | null>(null);
+  const qualSystemRef = useRef<BallisticQualificationSystem | null>(null);
   const settingsRef = useRef<UserSettings>(DEFAULT_USER_SETTINGS);
   const activeOverlayRef = useRef<ActiveOverlay>('menu');
   const feedIdRef = useRef(1);
@@ -55,6 +59,7 @@ export const GameViewport: React.FC = () => {
   const [snapshot, setSnapshot] = useState<SimSnapshot | null>(null);
   const [showTacticalHud, setShowTacticalHud] = useState(true);
   const [hudReadout, setHudReadout] = useState<RangefinderReadout | null>(null);
+  const [qualState, setQualState] = useState<QualificationState>(() => new BallisticQualificationSystem().getState());
   const [backendLabel, setBackendLabel] = useState('INITIALIZING WEBGPU...');
   const [pointerLocked, setPointerLocked] = useState(false);
   const [activeOverlay, setActiveOverlay] = useState<ActiveOverlay>('menu');
@@ -112,6 +117,20 @@ export const GameViewport: React.FC = () => {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
+
+  // K starts or resets the 60-second marksmanship qualification course.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.code !== 'KeyK' || event.repeat || activeOverlayRef.current !== 'none') return;
+      event.preventDefault();
+      qualSystemRef.current?.startOrResetDrill();
+      if (qualSystemRef.current) setQualState(qualSystemRef.current.getState());
+      audioRef.current?.playFoleyCue('ui_click');
+      pushFeed('QUALIFICATION COURSE // 60S LIVE', 'qual');
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [pushFeed]);
 
   // L cycles the weapon-mounted PEQ-15 between OFF, visible green, and NVG-only IR.
   useEffect(() => {
@@ -180,6 +199,8 @@ export const GameViewport: React.FC = () => {
       audioRef.current?.playFoleyCue('ui_click');
       if (!simRef.current) return;
       simRef.current.setSector(sectorId);
+      qualSystemRef.current?.resetStats();
+      if (qualSystemRef.current) setQualState(qualSystemRef.current.getState());
       const snap = simRef.current.getSnapshot();
       setSnapshot(snap);
       pushFeed(`Loaded sector: ${snap.sector.name}`, 'info');
@@ -201,6 +222,8 @@ export const GameViewport: React.FC = () => {
       audioRef.current?.playFoleyCue('ui_click');
       if (!simRef.current) return;
       simRef.current.setCustomRealWorldLocation(latDeg, lonDeg, label);
+      qualSystemRef.current?.resetStats();
+      if (qualSystemRef.current) setQualState(qualSystemRef.current.getState());
       const snap = simRef.current.getSnapshot();
       setSnapshot(snap);
       pushFeed(`Teleporting 1:1 Proving Ground to ${latDeg.toFixed(4)}°N, ${lonDeg.toFixed(4)}°E...`, 'info');
@@ -290,6 +313,9 @@ export const GameViewport: React.FC = () => {
     const input = new InputController();
     const audio = new AcousticAudioEngine();
     const spatialAudio = new SpatialBallisticAudioSystem();
+    const qualification = new BallisticQualificationSystem();
+    qualSystemRef.current = qualification;
+    setQualState(qualification.getState());
 
     input.applySettings(loaded);
     input.enabled = false; // starts on Start Menu
@@ -404,6 +430,7 @@ export const GameViewport: React.FC = () => {
         let accumulator = 0;
         let hudSyncCounter = 0;
         let lastRangefinderUpdateMs = -Infinity;
+        let lastQualificationUpdateMs = -Infinity;
 
         const frame = (nowMs: number) => {
           if (disposed) return;
@@ -464,6 +491,12 @@ export const GameViewport: React.FC = () => {
           }
 
           const snap = sim.getSnapshot();
+          qualification.processEvents(frameEvents, snap);
+          qualification.update(activeOverlayRef.current === 'none' ? rawDt : 0);
+          if (nowMs - lastQualificationUpdateMs >= 100) {
+            lastQualificationUpdateMs = nowMs;
+            setQualState(qualification.getState());
+          }
           if (nowMs - lastRangefinderUpdateMs >= 100) {
             lastRangefinderUpdateMs = nowMs;
             setHudReadout(
@@ -624,6 +657,7 @@ export const GameViewport: React.FC = () => {
       audio.dispose();
       spatialAudio.dispose();
       spatialAudioRef.current = null;
+      qualSystemRef.current = null;
       sceneRef.current?.dispose();
       rendererRef.current?.dispose();
     };
@@ -649,6 +683,10 @@ export const GameViewport: React.FC = () => {
         onClick={handleCanvasClick}
         className="block h-full w-full cursor-crosshair"
       />
+
+      {snapshot && activeOverlay === 'none' && (
+        <QualificationRangeHUD state={qualState} visible={showTacticalHud} />
+      )}
 
       {snapshot && activeOverlay === 'none' && hudReadout && (
         <TacticalRangefinderHUD
