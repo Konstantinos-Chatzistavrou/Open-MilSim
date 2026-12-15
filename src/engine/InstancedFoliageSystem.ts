@@ -168,7 +168,7 @@ export class InstancedFoliageSystem {
     }
     trunkMesh.castShadow = castShadows;
     canopyMesh.castShadow = castShadows;
-    bushMesh.castShadow = quality === 'HIGH';
+    bushMesh.castShadow = castShadows;
 
     // Deterministic xorshift scatter. Keep all foliage beyond |x| >= 30m:
     // the complete |x| < 28m, z [-835, 30] firing corridor stays unobstructed.
@@ -187,7 +187,8 @@ export class InstancedFoliageSystem {
     while (placedTrees < treeCount && attempts < treeCount * 8) {
       attempts++;
       const side = rand() < 0.5 ? -1 : 1;
-      const x = side * (30 + Math.pow(rand(), 0.78) * 185);
+      // Canopy radius at maximum instance scale is ~3.6m; 36m leaves a clear margin beyond the 28m lane edge.
+      const x = side * (36 + Math.pow(rand(), 0.78) * 170);
       const z = 55 - rand() * 880;
       const surface = terrain.getSurface(x, z);
       if (surface === 'range_pad' || surface === 'road') continue;
@@ -217,7 +218,8 @@ export class InstancedFoliageSystem {
     while (placedBushes < bushCount && attempts < bushCount * 8) {
       attempts++;
       const side = rand() < 0.5 ? -1 : 1;
-      const x = side * (30 + Math.pow(rand(), 0.7) * 145);
+      // Brush radius is under 2m at maximum scale; keep it outside the same lane buffer.
+      const x = side * (32 + Math.pow(rand(), 0.7) * 145);
       const z = 40 - rand() * 780;
       const surface = terrain.getSurface(x, z);
       if (surface === 'range_pad' || surface === 'road') continue;
