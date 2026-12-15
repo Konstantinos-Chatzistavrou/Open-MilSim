@@ -20,6 +20,7 @@ import { createTriplanarTerrainMaterial, type TriplanarTerrainHandle } from './T
 import { createPhysicalSkyDome, type PhysicalSkyHandle } from './PhysicalSkySystem';
 import { WeaponSurfaceFXSystem } from './WeaponSurfaceFXSystem';
 import { VolumetricAtmosphereSystem } from './VolumetricAtmosphereSystem';
+import { InstancedFoliageSystem } from './InstancedFoliageSystem';
 import { WeaponAnimationController, type WeaponFoleyCue } from './WeaponAnimationController';
 import type { GraphicsQuality } from './WebGPURendererAdapter';
 
@@ -109,6 +110,7 @@ export class ProvingGroundScene {
   private readonly realWorldBuilder: RealWorldMapBuilder;
   private readonly envSystem: PhotorealEnvironmentSystem;
   private readonly volumetricAtmo: VolumetricAtmosphereSystem;
+  private readonly foliageSystem: InstancedFoliageSystem;
   private readonly vfxSystem: BallisticVFXSystem;
   private readonly weaponFx: WeaponSurfaceFXSystem;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -222,6 +224,7 @@ export class ProvingGroundScene {
     this.realWorldBuilder = new RealWorldMapBuilder(THREE, this.pbrFactory);
     this.envSystem = new PhotorealEnvironmentSystem(THREE, this.scene, quality);
     this.volumetricAtmo = new VolumetricAtmosphereSystem(THREE, this.scene, quality);
+    this.foliageSystem = new InstancedFoliageSystem(THREE, this.scene);
     this.vfxSystem = new BallisticVFXSystem(THREE, this.scene, quality);
 
     this.weaponRoot = new THREE.Group();
@@ -474,6 +477,7 @@ export class ProvingGroundScene {
       }).catch(() => undefined);
     }
     void this.envSystem.rebuildGrass(terrainMath, quality, snapshot.sector.seed).catch(() => undefined);
+    void this.foliageSystem.rebuild(terrainMath, snapshot, quality).catch(() => undefined);
     if (this.terrainMathRef) {
       void this.volumetricAtmo.rebuild(this.terrainMathRef, quality, snapshot.sector.seed).catch(() => undefined);
     }
@@ -490,9 +494,6 @@ export class ProvingGroundScene {
 
     // 4. Live Wind Flag on the right edge of the 50m line
     this.buildWindFlag(15, -46, terrainMath);
-
-    // 5. Instanced Valley Trees (kept outside firing lane x in [-26, 26])
-    this.buildValleyTrees(terrainMath, quality, isBoreal);
 
     // 6. Proving Ground Targets (5-zone anatomical dummies & PBR AR500 reactive steel)
     for (const t of snapshot.targets) {
@@ -764,43 +765,6 @@ export class ProvingGroundScene {
     this.windFlagCloth.position.set(0, 0, -0.85);
     this.windFlagPivot.add(this.windFlagCloth);
     this.scene.add(this.windFlagPivot);
-  }
-
-  private buildValleyTrees(terrainMath: UWorldTerrainMath, quality: GraphicsQuality, isBoreal: boolean): void {
-    const THREE = this.THREE;
-    const treeCount = quality === 'LOW' ? 140 : 280;
-    const trunks = new THREE.InstancedMesh(
-      new THREE.CylinderGeometry(0.24, 0.42, 4.6, 6),
-      new THREE.MeshStandardMaterial({ color: 0x453224, roughness: 0.96 }),
-      treeCount,
-    );
-    const crowns = new THREE.InstancedMesh(
-      new THREE.ConeGeometry(2.3, 7.2, 6),
-      new THREE.MeshStandardMaterial({ color: isBoreal ? 0x2c423f : 0x243b29, roughness: 0.92 }),
-      treeCount,
-    );
-
-    const dummy = new THREE.Object3D();
-    let placed = 0;
-    for (let i = 0; i < treeCount * 3 && placed < treeCount; i++) {
-      const side = i % 2 === 0 ? 1 : -1;
-      const x = side * (32 + ((i * 29.3) % 155));
-      const z = 40 - ((i * 37.7) % 880);
-      const y = terrainMath.getHeight(x, z);
-      const s = 0.8 + (i % 6) * 0.16;
-
-      dummy.position.set(x, y + 2.3 * s, z);
-      dummy.scale.set(s, s, s);
-      dummy.rotation.set(0, (i * 1.7) % (Math.PI * 2), 0);
-      dummy.updateMatrix();
-      trunks.setMatrixAt(placed, dummy.matrix);
-
-      dummy.position.set(x, y + 5.8 * s, z);
-      dummy.updateMatrix();
-      crowns.setMatrixAt(placed, dummy.matrix);
-      placed += 1;
-    }
-    this.scene.add(trunks, crowns);
   }
 
   private createTargetVisual(t: SimSnapshot['targets'][number]): void {
@@ -1584,6 +1548,7 @@ export class ProvingGroundScene {
     // 4c. Weather-driven solar lighting, stable shadow frustum, grass wind and wet surfaces
     this.envSystem.update(snapshot, dt, this.sunLight, this.hemiLight);
     this.volumetricAtmo.update(snapshot, dt);
+    this.foliageSystem.update(snapshot, dt);
     if (this.scene.fog) {
       this.scene.fog.density = Math.max(snapshot.sector.fogDensity, snapshot.weather.fogDensity);
     }
@@ -2004,6 +1969,7 @@ export class ProvingGroundScene {
   public dispose(): void {
     this.weaponFx.dispose();
     this.volumetricAtmo.dispose();
+    this.foliageSystem.dispose();
     this.terrainShaderGen++;
     this.physicalSkyGen++;
     if (this.physicalSky) {
