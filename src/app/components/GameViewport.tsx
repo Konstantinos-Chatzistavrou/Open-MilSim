@@ -160,6 +160,7 @@ export const GameViewport: React.FC = () => {
   const handleSelectSector = useCallback(
     (sectorId: string) => {
       audioRef.current?.unlock();
+      spatialAudioRef.current?.unlock();
       audioRef.current?.playFoleyCue('ui_click');
       if (!simRef.current) return;
       simRef.current.setSector(sectorId);
@@ -180,6 +181,7 @@ export const GameViewport: React.FC = () => {
   const handleLoadCustomCoords = useCallback(
     (latDeg: number, lonDeg: number, label: string) => {
       audioRef.current?.unlock();
+      spatialAudioRef.current?.unlock();
       audioRef.current?.playFoleyCue('ui_click');
       if (!simRef.current) return;
       simRef.current.setCustomRealWorldLocation(latDeg, lonDeg, label);
@@ -238,6 +240,7 @@ export const GameViewport: React.FC = () => {
 
   const deployToRange = useCallback(() => {
     audioRef.current?.unlock();
+    spatialAudioRef.current?.unlock();
     audioRef.current?.playFoleyCue('ui_click');
     setHasDeployed(true);
     setOverlay('none');
