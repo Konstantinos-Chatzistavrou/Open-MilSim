@@ -48,7 +48,7 @@ export async function createWeatheredCoverMaterials(
     const grimeConcrete = vec3(0.28, 0.27, 0.24);
     const blotchMix = clamp(macroNoise.mul(0.45).add(medNoise.mul(0.25)).add(microGrain.mul(0.12)), 0, 1);
 
-    let concreteCol = mix(grimeConcrete, dryConcrete, blotchMix);
+    let concreteCol: any = mix(grimeConcrete, dryConcrete, blotchMix);
     concreteCol = concreteCol.mul(float(1).sub(rainStreaks.mul(0.22)));
     concreteCol = concreteCol.mul(float(1).sub(groundDamp.mul(0.28)));
     const topEdgeBleach = smoothstep(0.82, 0.98, nw.y).mul(0.08);
@@ -67,7 +67,7 @@ export async function createWeatheredCoverMaterials(
     const rustMask = smoothstep(0.58, 0.88, macroNoise.mul(0.65).add(medNoise.mul(0.35)));
     const steelBase = vec3(0.30, 0.32, 0.34);
     const rustCol = vec3(0.36, 0.21, 0.14);
-    let steelCol = mix(steelBase, rustCol, rustMask.mul(0.55));
+    let steelCol: any = mix(steelBase, rustCol, rustMask.mul(0.55));
     steelCol = steelCol.mul(float(1).sub(uWetness.mul(0.2)));
     const steelRough = clamp(mix(float(0.42), float(0.84), rustMask).sub(uWetness.mul(0.26)), 0.14, 0.92);
     const steelMetal = clamp(float(0.82).sub(rustMask.mul(0.52)), 0.18, 0.88);
