@@ -13,8 +13,11 @@ import {
   saveUserSettings,
   nextVisionMode,
   visionModeLabel,
+  nextLaserMode,
+  laserModeLabel,
   type RendererHandle,
   type TacticalVisionMode,
+  type TacticalLaserMode,
   type UserSettings,
 } from '@/engine';
 import { ArmoryModal } from './ArmoryModal';
@@ -59,6 +62,7 @@ export const GameViewport: React.FC = () => {
   });
   const [feedMessages, setFeedMessages] = useState<FeedMsg[]>([]);
   const [visionMode, setVisionMode] = useState<TacticalVisionMode>('normal');
+  const [laserMode, setLaserMode] = useState<TacticalLaserMode>('off');
   const [hitMarker, setHitMarker] = useState<HitMarkerState | null>(null);
   const [killBanner, setKillBanner] = useState<KillConfirmationBanner | null>(null);
   const [confirmedKills, setConfirmedKills] = useState(0);
@@ -82,12 +86,28 @@ export const GameViewport: React.FC = () => {
       const next = nextVisionMode(visionMode);
       setVisionMode(next);
       rendererRef.current?.setPostFX({ visionMode: next });
+      sceneRef.current?.setVisionMode(next);
       audioRef.current?.playFoleyCue('ui_click');
       pushFeed(visionModeLabel(next), 'info');
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [visionMode, pushFeed]);
+
+  // L cycles the weapon-mounted PEQ-15 between OFF, visible green, and NVG-only IR.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.code !== 'KeyL' || event.repeat || activeOverlayRef.current !== 'none') return;
+      event.preventDefault();
+      const next = nextLaserMode(laserMode);
+      setLaserMode(next);
+      sceneRef.current?.setLaserMode(next);
+      audioRef.current?.playFoleyCue('ui_click');
+      pushFeed(laserModeLabel(next), 'info');
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [laserMode, pushFeed]);
 
   const loadRealWorldSectorData = useCallback(
     async (latDeg: number, lonDeg: number, radiusM: number, sectorId: string, name: string) => {
