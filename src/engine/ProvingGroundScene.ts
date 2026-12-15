@@ -23,6 +23,7 @@ import { VolumetricAtmosphereSystem } from './VolumetricAtmosphereSystem';
 import { InstancedFoliageSystem } from './InstancedFoliageSystem';
 import { VehicleSurfaceFXSystem } from './VehicleSurfaceFXSystem';
 import { BallisticDecalAndBrassSystem } from './BallisticDecalAndBrassSystem';
+import { DynamicCombatLightingSystem } from './DynamicCombatLightingSystem';
 import { TacticalOpticsAndLaserSystem, type TacticalLaserMode } from './TacticalOpticsAndLaserSystem';
 import type { TacticalVisionMode } from './TacticalVisionNodes';
 import { WeaponAnimationController, type WeaponFoleyCue } from './WeaponAnimationController';
@@ -118,6 +119,7 @@ export class ProvingGroundScene {
   private readonly foliageSystem: InstancedFoliageSystem;
   private readonly vehicleFx: VehicleSurfaceFXSystem;
   private readonly decalBrassSystem: BallisticDecalAndBrassSystem;
+  private readonly combatLighting: DynamicCombatLightingSystem;
   private readonly vfxSystem: BallisticVFXSystem;
   private readonly weaponFx: WeaponSurfaceFXSystem;
   private readonly weaponMotion = new ProceduralWeaponMotionSystem();
@@ -236,6 +238,7 @@ export class ProvingGroundScene {
     this.foliageSystem = new InstancedFoliageSystem(THREE, this.scene);
     this.vehicleFx = new VehicleSurfaceFXSystem(THREE, this.scene, quality);
     this.decalBrassSystem = new BallisticDecalAndBrassSystem(THREE, this.scene, quality);
+    this.combatLighting = new DynamicCombatLightingSystem(THREE, this.scene, quality);
     this.vfxSystem = new BallisticVFXSystem(THREE, this.scene, quality);
 
     this.weaponRoot = new THREE.Group();
@@ -385,6 +388,8 @@ export class ProvingGroundScene {
     this.decalBrassSystem.setQuality(quality);
     this.decalBrassSystem.clearAll();
     this.decalBrassSystem.reattachToScene();
+    this.combatLighting.setQuality(quality);
+    this.combatLighting.reattachToScene();
     this.laserSystem.reattachToScene();
     this.vfxSystem.rebuildRainPool(quality);
     this.vfxSystem.setRainEnabled(this.weatherParticlesEnabled);
@@ -1322,6 +1327,9 @@ export class ProvingGroundScene {
     this.vehicleFx.setQuality(quality);
     this.vehicleFx.update(snapshot, dt);
     this.decalBrassSystem.setQuality(quality);
+    this.combatLighting.setQuality(quality);
+    this.combatLighting.processEvents(events);
+    this.combatLighting.update(dt);
     this.decalBrassSystem.processEvents(events, snapshot);
     this.decalBrassSystem.update(this.terrainMathRef, dt);
     this.laserSystem.setQuality(quality);
@@ -2025,6 +2033,7 @@ export class ProvingGroundScene {
     this.foliageSystem.dispose();
     this.vehicleFx.dispose();
     this.decalBrassSystem.dispose();
+    this.combatLighting.dispose();
     this.terrainShaderGen++;
     this.physicalSkyGen++;
     if (this.physicalSky) {
