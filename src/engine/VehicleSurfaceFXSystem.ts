@@ -275,7 +275,7 @@ export class VehicleSurfaceFXSystem {
     this.emitAccumS += dt;
     const emitInterval = this.quality === 'HIGH' ? 0.045 : 0.075;
     const shouldEmit = this.emitAccumS >= emitInterval;
-    if (shouldEmit) this.emitAccumS = 0;
+    if (shouldEmit) this.emitAccumS = Math.min(this.emitAccumS - emitInterval, emitInterval);
 
     for (const veh of vehicles) {
       const rig = this.getOrCreateHeadlightRig(veh.instanceId);
