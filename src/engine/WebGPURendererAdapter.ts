@@ -3,6 +3,7 @@
 // Client-only module. Classic WebGL2 remains the final compatibility fallback.
 // ============================================================================
 import type * as ThreeTypes from 'three';
+import { applyTacticalVisionNode, visionModeToIndex, type TacticalVisionMode } from './TacticalVisionNodes';
 
 export type GraphicsQuality = 'LOW' | 'MEDIUM' | 'HIGH';
 export interface PostFXFrameParams {
@@ -11,6 +12,7 @@ export interface PostFXFrameParams {
   bloomStrength?: number;
   aoIntensity?: number;
   wetness01?: number;
+  visionMode?: TacticalVisionMode;
 }
 export interface RendererHandle {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -122,17 +124,25 @@ export async function createWebGPURenderer(
   let bloomNode: any = null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let pmrem: any = null;
-  const fx = { exposure: 1.02, vignette: 0.24, bloom: 0.3, ao: 0.8, wetness: 0 };
+  const fx: { exposure: number; vignette: number; bloom: number; ao: number; wetness: number; visionMode: TacticalVisionMode } = {
+    exposure: 1.02, vignette: 0.24, bloom: 0.3, ao: 0.8, wetness: 0, visionMode: 'normal',
+  };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let visionModeUniform: any = null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let visionTimeUniform: any = null;
 
   const buildPipeline = (scene: ThreeTypes.Scene, camera: ThreeTypes.Camera) => {
     pipeline = null;
     bloomNode = null;
     vignetteUniform = null;
     aoUniform = null;
+    visionModeUniform = null;
+    visionTimeUniform = null;
     boundScene = scene;
     boundCamera = camera;
     pipelineQuality = quality;
-    if (!nodeRenderer || !TSL || quality === 'LOW') return;
+    if (!nodeRenderer || !TSL || (quality === 'LOW' && fx.visionMode === 'normal')) return;
 
     try {
       const { pass, mrt, output, emissive, uniform, screenUV, vec2, dot, float, smoothstep, clamp, mix, renderOutput } = TSL;
@@ -155,11 +165,13 @@ export async function createWebGPURenderer(
         }
       }
 
-      if (typeof bloomFn === 'function') {
+      if (quality !== 'LOW' && typeof bloomFn === 'function') {
         bloomNode = bloomFn(scenePass.getTextureNode('emissive'), fx.bloom, 0.42, 0.08);
         if (bloomNode) color = color.add(bloomNode);
       }
 
+      visionModeUniform = uniform(visionModeToIndex(fx.visionMode));
+      visionTimeUniform = uniform(0);
       vignetteUniform = uniform(fx.vignette);
       const uv = screenUV.sub(vec2(0.5, 0.5));
       const radius = dot(uv, uv).sqrt();
@@ -167,7 +179,8 @@ export async function createWebGPURenderer(
       const display = renderOutput(color);
       const graded = clamp(display.rgb.sub(0.5).mul(uniform(1.05)).add(0.5), 0, 1).mul(mask);
       post.outputColorTransform = false;
-      post.outputNode = TSL.vec4(graded, display.a);
+      const visionGraded = applyTacticalVisionNode(TSL, graded, visionModeUniform, visionTimeUniform);
+      post.outputNode = TSL.vec4(visionGraded, display.a);
       pipeline = post;
     } catch {
       // Driver or addon incompatibility: direct renderer.render remains available.
@@ -205,6 +218,13 @@ export async function createWebGPURenderer(
       if (aoUniform) aoUniform.value = params.aoIntensity;
     }
     if (params.wetness01 !== undefined) fx.wetness = params.wetness01;
+    if (params.visionMode !== undefined) {
+      fx.visionMode = params.visionMode;
+      if (visionModeUniform) visionModeUniform.value = visionModeToIndex(params.visionMode);
+      if (params.visionMode !== 'normal' && quality === 'LOW' && !pipeline && boundScene && boundCamera) {
+        buildPipeline(boundScene, boundCamera);
+      }
+    }
   };
 
   const precompile = async (scene: ThreeTypes.Scene, camera: ThreeTypes.Camera) => {
@@ -230,6 +250,7 @@ export async function createWebGPURenderer(
   };
   const render = (scene: ThreeTypes.Scene, camera: ThreeTypes.Camera) => {
     if (scene !== boundScene || camera !== boundCamera || pipelineQuality !== quality) buildPipeline(scene, camera);
+    if (visionModeUniform && visionModeUniform.value > 0.5 && visionTimeUniform) visionTimeUniform.value += 0.016;
     if (pipeline) {
       try { pipeline.render(); return; } catch { pipeline = null; }
     }
