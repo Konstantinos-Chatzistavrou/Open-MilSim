@@ -8,6 +8,7 @@ import {
   BallisticQualificationSystem,
   type QualificationState,
   SpatialBallisticAudioSystem,
+  TacticalFoleyAndTinnitusAudio,
   createWebGPURenderer,
   DEFAULT_USER_SETTINGS,
   InputController,
@@ -49,6 +50,7 @@ export const GameViewport: React.FC = () => {
   const inputRef = useRef<InputController | null>(null);
   const audioRef = useRef<AcousticAudioEngine | null>(null);
   const spatialAudioRef = useRef<SpatialBallisticAudioSystem | null>(null);
+  const foleyAudioRef = useRef<TacticalFoleyAndTinnitusAudio | null>(null);
   const rendererRef = useRef<RendererHandle | null>(null);
   const sceneRef = useRef<ProvingGroundScene | null>(null);
   const qualSystemRef = useRef<BallisticQualificationSystem | null>(null);
@@ -198,6 +200,7 @@ export const GameViewport: React.FC = () => {
       spatialAudioRef.current?.unlock();
       audioRef.current?.playFoleyCue('ui_click');
       if (!simRef.current) return;
+      foleyAudioRef.current?.reset();
       simRef.current.setSector(sectorId);
       qualSystemRef.current?.resetStats();
       if (qualSystemRef.current) setQualState(qualSystemRef.current.getState());
@@ -221,6 +224,7 @@ export const GameViewport: React.FC = () => {
       spatialAudioRef.current?.unlock();
       audioRef.current?.playFoleyCue('ui_click');
       if (!simRef.current) return;
+      foleyAudioRef.current?.reset();
       simRef.current.setCustomRealWorldLocation(latDeg, lonDeg, label);
       qualSystemRef.current?.resetStats();
       if (qualSystemRef.current) setQualState(qualSystemRef.current.getState());
@@ -313,6 +317,7 @@ export const GameViewport: React.FC = () => {
     const input = new InputController();
     const audio = new AcousticAudioEngine();
     const spatialAudio = new SpatialBallisticAudioSystem();
+    const foleyAudio = new TacticalFoleyAndTinnitusAudio();
     const qualification = new BallisticQualificationSystem();
     qualSystemRef.current = qualification;
     setQualState(qualification.getState());
@@ -325,14 +330,21 @@ export const GameViewport: React.FC = () => {
     inputRef.current = input;
     audioRef.current = audio;
     spatialAudioRef.current = spatialAudio;
+    foleyAudioRef.current = foleyAudio;
 
     input.attach(canvas, (locked) => {
       setPointerLocked(locked);
       if (locked) {
         audio.unlock();
         spatialAudio.unlock();
+        foleyAudio.unlock();
       }
     });
+
+    // Web Audio is created headlessly for CI safety and resumed on the first real user gesture.
+    const unlockFoleyOnGesture = () => foleyAudioRef.current?.unlock();
+    window.addEventListener('pointerdown', unlockFoleyOnGesture, { once: true });
+    window.addEventListener('keydown', unlockFoleyOnGesture, { once: true });
 
     const initialSnap = sim.getSnapshot();
     setSnapshot(initialSnap);
@@ -509,6 +521,8 @@ export const GameViewport: React.FC = () => {
           }
           spatialAudio.processEvents(frameEvents, snap);
           spatialAudio.update(snap);
+          foleyAudio.processEvents(frameEvents, snap);
+          foleyAudio.update(snap, sceneView.getTerrainMath(), rawDt);
           const optic = snap.weapon.weapon.optics[snap.weapon.opticIndex] ?? snap.weapon.weapon.optics[0];
           input.activeMagnification = snap.player.ads ? optic.magnification : 1.0;
 
@@ -653,9 +667,13 @@ export const GameViewport: React.FC = () => {
       if (killBannerTimerRef.current) clearTimeout(killBannerTimerRef.current);
       document.removeEventListener('fullscreenchange', onFullscreenChange);
       window.removeEventListener('resize', handleResize);
+      window.removeEventListener('pointerdown', unlockFoleyOnGesture);
+      window.removeEventListener('keydown', unlockFoleyOnGesture);
       input.detach();
       audio.dispose();
       spatialAudio.dispose();
+      foleyAudio.dispose();
+      foleyAudioRef.current = null;
       spatialAudioRef.current = null;
       qualSystemRef.current = null;
       sceneRef.current?.dispose();
