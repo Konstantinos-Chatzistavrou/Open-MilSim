@@ -123,6 +123,7 @@ export class ProvingGroundScene {
   private readonly combatLighting: DynamicCombatLightingSystem;
   private weatheredCover: WeatheredMaterialHandle | null = null;
   private weatheredCoverGen = 0;
+  private weatheredCoverQuality: GraphicsQuality = 'LOW';
   private weatherableCoverMeshes: Array<{ mesh: any; kind: 'concrete' | 'steel'; originalMaterial: any }> = [];
   private readonly vfxSystem: BallisticVFXSystem;
   private readonly weaponFx: WeaponSurfaceFXSystem;
@@ -380,6 +381,7 @@ export class ProvingGroundScene {
     this.weatheredCover?.dispose();
     this.weatheredCover = null;
     const coverGen = ++this.weatheredCoverGen;
+    this.weatheredCoverQuality = quality;
     this.weatherableCoverMeshes = [];
 
     // Clear previous world objects except camera
@@ -1363,6 +1365,27 @@ export class ProvingGroundScene {
     if (sectorSig !== this.currentSectorId) {
       this.activeDemGrid = null;
       this.rebuildWorld(snapshot, quality);
+    }
+    if (quality !== this.weatheredCoverQuality) {
+      this.weatheredCoverQuality = quality;
+      const coverGen = ++this.weatheredCoverGen;
+      for (const entry of this.weatherableCoverMeshes) entry.mesh.material = entry.originalMaterial;
+      this.weatheredCover?.dispose();
+      this.weatheredCover = null;
+      if (quality !== 'LOW') {
+        void createWeatheredCoverMaterials(this.THREE).then((handle) => {
+          if (!handle) return;
+          if (coverGen !== this.weatheredCoverGen || this.weatheredCoverQuality === 'LOW') {
+            handle.dispose();
+            return;
+          }
+          handle.update(snapshot);
+          this.weatheredCover = handle;
+          for (const entry of this.weatherableCoverMeshes) {
+            entry.mesh.material = entry.kind === 'concrete' ? handle.concreteMat : handle.steelMat;
+          }
+        }).catch(() => undefined);
+      }
     }
     this.terrainShader?.update(snapshot, dt);
     this.weatheredCover?.update(snapshot);
