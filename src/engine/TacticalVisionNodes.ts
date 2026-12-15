@@ -90,8 +90,10 @@ export function applyTacticalVisionNode(TSL: any, inputRgb: any, uModeIndex: any
   // Mode 3: FLIR White-Hot Thermal with subtle microbolometer scanlines
   const scanline = sin(uv.y.mul(540.0)).mul(0.025);
   const thermalContrast = clamp(luma.sub(0.22).mul(1.85).add(0.25).add(grain.mul(0.035)).add(scanline), 0.0, 1.0);
-  const thermalVignette = float(1.0).sub(smoothstep(0.45, 0.78, radial).mul(0.35));
-  const flirCol = vec3(thermalContrast.mul(0.96), thermalContrast.mul(0.98), thermalContrast).mul(thermalVignette);
+  const hotHighlight = smoothstep(0.68, 0.92, luma);
+  const thermalBase = vec3(thermalContrast.mul(0.90), thermalContrast.mul(0.92), thermalContrast.mul(0.94));
+  const flirCol = clamp(thermalBase.add(vec3(1.0, 1.0, 1.0).mul(hotHighlight.mul(0.12))), 0.0, 1.0)
+    .mul(float(1.0).sub(smoothstep(0.45, 0.78, radial).mul(0.35)));
 
   // Smooth selector masks avoid dynamic branching in WGSL/GLSL.
   const isWp = float(1.0).sub(smoothstep(0.25, 0.75, abs(uModeIndex.sub(1.0))));
