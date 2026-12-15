@@ -24,6 +24,7 @@ import { InstancedFoliageSystem } from './InstancedFoliageSystem';
 import { VehicleSurfaceFXSystem } from './VehicleSurfaceFXSystem';
 import { BallisticDecalAndBrassSystem } from './BallisticDecalAndBrassSystem';
 import { DynamicCombatLightingSystem } from './DynamicCombatLightingSystem';
+import { createWeatheredCoverMaterials, type WeatheredMaterialHandle } from './ProceduralCoverWeatheringShader';
 import { TacticalOpticsAndLaserSystem, type TacticalLaserMode } from './TacticalOpticsAndLaserSystem';
 import type { TacticalVisionMode } from './TacticalVisionNodes';
 import { WeaponAnimationController, type WeaponFoleyCue } from './WeaponAnimationController';
@@ -120,6 +121,10 @@ export class ProvingGroundScene {
   private readonly vehicleFx: VehicleSurfaceFXSystem;
   private readonly decalBrassSystem: BallisticDecalAndBrassSystem;
   private readonly combatLighting: DynamicCombatLightingSystem;
+  private weatheredCover: WeatheredMaterialHandle | null = null;
+  private weatheredCoverGen = 0;
+  private weatheredCoverQuality: GraphicsQuality = 'LOW';
+  private weatherableCoverMeshes: Array<{ mesh: any; kind: 'concrete' | 'steel'; originalMaterial: any }> = [];
   private readonly vfxSystem: BallisticVFXSystem;
   private readonly weaponFx: WeaponSurfaceFXSystem;
   private readonly weaponMotion = new ProceduralWeaponMotionSystem();
@@ -371,6 +376,14 @@ export class ProvingGroundScene {
     this.currentSectorId = `${snapshot.sector.id}:${snapshot.sector.latDeg}:${snapshot.sector.lonDeg}`;
     this.realWorldGroup = null;
 
+    // Invalidate any pending weathering shader build before replacing the world.
+    for (const entry of this.weatherableCoverMeshes) entry.mesh.material = entry.originalMaterial;
+    this.weatheredCover?.dispose();
+    this.weatheredCover = null;
+    const coverGen = ++this.weatheredCoverGen;
+    this.weatheredCoverQuality = quality;
+    this.weatherableCoverMeshes = [];
+
     // Clear previous world objects except camera
     this.envSystem.clearWettableMaterials();
     this.envSystem.disposeGrass();
@@ -532,6 +545,22 @@ export class ProvingGroundScene {
       this.createTargetVisual(t);
     }
 
+    // Build node materials asynchronously; generation guards prevent stale sector swaps.
+    if (quality !== 'LOW') {
+      void createWeatheredCoverMaterials(THREE).then((handle) => {
+        if (!handle) return;
+        if (coverGen !== this.weatheredCoverGen || !this.scene) {
+          handle.dispose();
+          return;
+        }
+        handle.update(snapshot);
+        this.weatheredCover = handle;
+        for (const entry of this.weatherableCoverMeshes) {
+          entry.mesh.material = entry.kind === 'concrete' ? handle.concreteMat : handle.steelMat;
+        }
+      }).catch(() => undefined);
+    }
+
     // 6b. Drivable Open-Grid Tactical Wheeled Vehicles
     for (const v of snapshot.vehicles) {
       this.createVehicleVisual(v);
@@ -685,6 +714,15 @@ export class ProvingGroundScene {
     if (posAttr) posAttr.needsUpdate = true;
   }
 
+  private registerWeatherableCover(mesh: any, kind: 'concrete' | 'steel'): void {
+    if (!mesh) return;
+    const entry = { mesh, kind, originalMaterial: mesh.material };
+    this.weatherableCoverMeshes.push(entry);
+    if (this.weatheredCover) {
+      mesh.material = kind === 'concrete' ? this.weatheredCover.concreteMat : this.weatheredCover.steelMat;
+    }
+  }
+
   private buildFiringLineShelter(terrainMath: UWorldTerrainMath): void {
     const THREE = this.THREE;
     const baseY = terrainMath.getHeight(0, 4);
@@ -700,6 +738,7 @@ export class ProvingGroundScene {
     concretePad.position.set(0, baseY + 0.04, 4.8);
     concretePad.receiveShadow = true;
     this.scene.add(concretePad);
+    this.registerWeatherableCover(concretePad, 'concrete');
 
     // Compacted gravel range corridor apron (0m..120m foreground detail)
     const gravelStrip = new THREE.Mesh(new THREE.PlaneGeometry(34, 115), gravelMat);
@@ -714,6 +753,7 @@ export class ProvingGroundScene {
     roof.castShadow = true;
     roof.receiveShadow = true;
     this.scene.add(roof);
+    this.registerWeatherableCover(roof, 'steel');
 
     // Support pillars
     for (const px of [-13, -4.5, 4.5, 13]) {
@@ -722,6 +762,7 @@ export class ProvingGroundScene {
         post.position.set(px, baseY + 1.75, pz);
         post.castShadow = true;
         this.scene.add(post);
+        this.registerWeatherableCover(post, 'steel');
       }
     }
 
@@ -737,6 +778,7 @@ export class ProvingGroundScene {
         const leg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.82, 0.72), steelMat);
         leg.position.set(bx + lx, baseY + 0.42, 2.2);
         this.scene.add(leg);
+        this.registerWeatherableCover(leg, 'steel');
       }
     }
   }
@@ -751,6 +793,7 @@ export class ProvingGroundScene {
     );
     post.position.set(x, y + 1.3, z);
     this.scene.add(post);
+    this.registerWeatherableCover(post, 'steel');
 
     // Canvas texture for legible distance number
     const canvas = document.createElement('canvas');
@@ -824,6 +867,9 @@ export class ProvingGroundScene {
       bar.rotation.z = Math.PI / 2;
       bar.position.set(0, 1.78, 0);
       group.add(legL, legR, bar);
+      this.registerWeatherableCover(legL, 'steel');
+      this.registerWeatherableCover(legR, 'steel');
+      this.registerWeatherableCover(bar, 'steel');
 
       // Unique material instance per target so hit flash stays isolated
       baseColorHex = 0xffffff;
@@ -849,6 +895,7 @@ export class ProvingGroundScene {
       );
       stand.position.set(0, 0.37, 0);
       group.add(stand);
+      this.registerWeatherableCover(stand, 'steel');
 
       baseColorHex = 0xffffff;
       const ipscTex = this.pbrFactory.getTextureSet('ar500_steel_ipsc');
@@ -1319,7 +1366,29 @@ export class ProvingGroundScene {
       this.activeDemGrid = null;
       this.rebuildWorld(snapshot, quality);
     }
+    if (quality !== this.weatheredCoverQuality) {
+      this.weatheredCoverQuality = quality;
+      const coverGen = ++this.weatheredCoverGen;
+      for (const entry of this.weatherableCoverMeshes) entry.mesh.material = entry.originalMaterial;
+      this.weatheredCover?.dispose();
+      this.weatheredCover = null;
+      if (quality !== 'LOW') {
+        void createWeatheredCoverMaterials(this.THREE).then((handle) => {
+          if (!handle) return;
+          if (coverGen !== this.weatheredCoverGen || this.weatheredCoverQuality === 'LOW') {
+            handle.dispose();
+            return;
+          }
+          handle.update(snapshot);
+          this.weatheredCover = handle;
+          for (const entry of this.weatherableCoverMeshes) {
+            entry.mesh.material = entry.kind === 'concrete' ? handle.concreteMat : handle.steelMat;
+          }
+        }).catch(() => undefined);
+      }
+    }
     this.terrainShader?.update(snapshot, dt);
+    this.weatheredCover?.update(snapshot);
     this.physicalSky?.update(snapshot, dt, this.scene);
     this.syncWeaponModel(snapshot);
     this.weaponFx.setQuality(quality);
@@ -2034,6 +2103,11 @@ export class ProvingGroundScene {
     this.vehicleFx.dispose();
     this.decalBrassSystem.dispose();
     this.combatLighting.dispose();
+    this.weatheredCoverGen++;
+    for (const entry of this.weatherableCoverMeshes) entry.mesh.material = entry.originalMaterial;
+    this.weatheredCover?.dispose();
+    this.weatheredCover = null;
+    this.weatherableCoverMeshes = [];
     this.terrainShaderGen++;
     this.physicalSkyGen++;
     if (this.physicalSky) {
