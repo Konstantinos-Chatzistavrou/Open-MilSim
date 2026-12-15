@@ -18,7 +18,6 @@ export class SpatialBallisticAudioSystem {
   private rainSource: AudioBufferSourceNode | null = null;
   private muted = false;
   private volume = 0.65;
-  private lastLightning = 0;
   private disposed = false;
 
   /** Call from a trusted pointer/key gesture; context creation is intentionally lazy. */
@@ -295,10 +294,6 @@ export class SpatialBallisticAudioSystem {
     if (this.rainGain) {
       this.rainGain.gain.setTargetAtTime(clamp(weather.rainMmPerHr / 16, 0, 1) * 0.16, now, 0.2);
     }
-    if (weather.lightningFlash01 > 0.45 && this.lastLightning <= 0.45) {
-      this.playThunder(Math.random() * 0.8 + 0.35);
-    }
-    this.lastLightning = weather.lightningFlash01;
   }
 
   public dispose(): void {
