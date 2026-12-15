@@ -8,3 +8,4 @@ export * from './TacticalVisionNodes';
 export * from './InstancedFoliageSystem';
 export * from './VehicleSurfaceFXSystem';
 export * from './BallisticDecalAndBrassSystem';
+export * from './TacticalOpticsAndLaserSystem';
