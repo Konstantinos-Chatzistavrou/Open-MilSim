@@ -2,7 +2,15 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FIXED_SIM_DT, SimulationWorld } from '@/core';
-import type { AtmosphereConfig, OpenGridWeatherPreset, RealWorldMapPayload, SimEvent, SimSnapshot } from '@/core';
+import type {
+  AtmosphereConfig,
+  OpenGridWeatherPreset,
+  RealWorldMapPayload,
+  SerializedOperatorProfile,
+  SimEvent,
+  SimSnapshot,
+} from '@/core';
+import type { AttachmentSlot } from '@/data/schemas';
 import {
   AcousticAudioEngine,
   BallisticQualificationSystem,
@@ -30,11 +38,38 @@ import { ArmoryModal } from './ArmoryModal';
 import { DopeCardModal } from './DopeCardModal';
 import { MobileTouchControls } from './MobileTouchControls';
 import { SettingsModal } from './SettingsModal';
-import { StartMenuOverlay, type InputDeviceStatus } from './StartMenuOverlay';
-import { TacticalHUD, type HitMarkerState, type KillConfirmationBanner } from './TacticalHUD';
+import { StartMenuOverlay, type InputDeviceStatus, type WardogsMenuTab } from './StartMenuOverlay';
+import {
+  TacticalHUD,
+  type HitMarkerState,
+  type KillConfirmationBanner,
+  type XpToastItem,
+} from './TacticalHUD';
 import { TacticalRangefinderHUD } from './TacticalRangefinderHUD';
 import { QualificationRangeHUD } from './QualificationRangeHUD';
 import { UE58ExportModal } from './UE58ExportModal';
+
+const PROFILE_STORAGE_KEY = 'open_milsim_operator_profile_v1';
+
+function loadSavedOperatorProfile(): Partial<SerializedOperatorProfile> | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(PROFILE_STORAGE_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as Partial<SerializedOperatorProfile>;
+  } catch {
+    return null;
+  }
+}
+
+function saveOperatorProfileToStorage(profile: SerializedOperatorProfile): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(profile));
+  } catch {
+    // Ignore quota/private-mode storage errors
+  }
+}
 
 interface FeedMsg {
   id: number;
@@ -65,7 +100,10 @@ export const GameViewport: React.FC = () => {
   const [backendLabel, setBackendLabel] = useState('INITIALIZING WEBGPU...');
   const [pointerLocked, setPointerLocked] = useState(false);
   const [activeOverlay, setActiveOverlay] = useState<ActiveOverlay>('menu');
+  const [menuTab, setMenuTab] = useState<WardogsMenuTab>('deploy');
+  const menuTabRef = useRef<WardogsMenuTab>('deploy');
   const [hasDeployed, setHasDeployed] = useState(false);
+  const [xpFeed, setXpFeed] = useState<XpToastItem[]>([]);
   const [isTouchDevice, setIsTouchDevice] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_USER_SETTINGS);
@@ -149,6 +187,19 @@ export const GameViewport: React.FC = () => {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [laserMode, pushFeed]);
+
+  const pushXpToast = useCallback((item: Omit<XpToastItem, 'id'>) => {
+    const id = feedIdRef.current++;
+    setXpFeed((prev) => [...prev.slice(-4), { ...item, id }]);
+    setTimeout(() => {
+      setXpFeed((prev) => prev.filter((x) => x.id !== id));
+    }, item.tone === 'xp' ? 3200 : 4800);
+  }, []);
+
+  const persistProfile = useCallback(() => {
+    if (!simRef.current) return;
+    saveOperatorProfileToStorage(simRef.current.exportOperatorProfile());
+  }, []);
 
   const loadRealWorldSectorData = useCallback(
     async (latDeg: number, lonDeg: number, radiusM: number, sectorId: string, name: string) => {
@@ -252,7 +303,17 @@ export const GameViewport: React.FC = () => {
       inputRef.current.enabled = next === 'none';
     }
     if (sceneRef.current) {
-      sceneRef.current.setMenuCameraMode(next === 'menu');
+      const inMenu = next === 'menu';
+      sceneRef.current.setMenuCameraMode(inMenu);
+      sceneRef.current.setGunsmithCameraMode(inMenu && menuTabRef.current === 'gunsmith');
+    }
+  }, []);
+
+  const handleMenuTabChange = useCallback((tab: WardogsMenuTab) => {
+    menuTabRef.current = tab;
+    setMenuTab(tab);
+    if (sceneRef.current) {
+      sceneRef.current.setGunsmithCameraMode(activeOverlayRef.current === 'menu' && tab === 'gunsmith');
     }
   }, []);
 
@@ -285,20 +346,46 @@ export const GameViewport: React.FC = () => {
     audioRef.current?.unlock();
     spatialAudioRef.current?.unlock();
     audioRef.current?.playFoleyCue('ui_click');
+    if (simRef.current && !hasDeployed) {
+      simRef.current.startSortie();
+      setSnapshot(simRef.current.getSnapshot());
+    }
     setHasDeployed(true);
     setOverlay('none');
-    const dev = inputRef.current?.getDeviceStatus();
-    if (dev?.activeDevice === 'kbm' && !('ontouchstart' in window && navigator.maxTouchPoints > 0)) {
+    if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    if (inputRef.current) {
+      inputRef.current.enabled = true;
+    }
+    const isCoarseOnly =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(pointer: coarse)').matches &&
+      !window.matchMedia('(pointer: fine)').matches;
+    if (!isCoarseOnly) {
       inputRef.current?.requestPointerLock();
     }
-  }, [setOverlay]);
+  }, [hasDeployed, setOverlay]);
+
+  const handleFinishSortie = useCallback(() => {
+    if (!simRef.current) return;
+    audioRef.current?.playFoleyCue('ui_click');
+    simRef.current.finishSortie();
+    setHasDeployed(false);
+    persistProfile();
+    setSnapshot(simRef.current.getSnapshot());
+  }, [persistProfile]);
 
   useEffect(() => {
     const loaded = loadUserSettings();
     settingsRef.current = loaded;
     setSettings(loaded);
 
-    const detectedTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+    const detectedTouch =
+      typeof window.matchMedia === 'function'
+        ? window.matchMedia('(pointer: coarse)').matches && !window.matchMedia('(pointer: fine)').matches
+        : false;
     setIsTouchDevice(detectedTouch);
 
     const onFullscreenChange = () => {
@@ -314,6 +401,10 @@ export const GameViewport: React.FC = () => {
     }
 
     const sim = new SimulationWorld('thessalia_range', 'role_rifleman');
+    const savedProfile = loadSavedOperatorProfile();
+    if (savedProfile) {
+      sim.importOperatorProfile(savedProfile);
+    }
     const input = new InputController();
     const audio = new AcousticAudioEngine();
     const spatialAudio = new SpatialBallisticAudioSystem();
@@ -382,11 +473,12 @@ export const GameViewport: React.FC = () => {
         sceneView.setAspect(window.innerWidth, window.innerHeight);
         sceneView.setWeatherParticlesEnabled(loaded.graphics.weatherParticles);
         sceneView.setMenuCameraMode(activeOverlayRef.current === 'menu');
+        sceneView.setGunsmithCameraMode(activeOverlayRef.current === 'menu' && menuTabRef.current === 'gunsmith');
         sceneRef.current = sceneView;
         void sceneView.configureAssetDecoders(handle.renderer);
 
-        // Bake a sky/ground environment once so supported PMREM backends can
-        // provide broad ambient reflections to metallic scene materials.
+        // Bake a photographic Poly Haven CC0 HDRI sky environment for realistic PBR
+        // reflections on weapons, optics, steel targets & vehicles (with procedural fallback).
         const bakeSkyIBL = () => {
           const { THREE } = handle;
           if (!THREE.PMREMGenerator) return;
@@ -414,7 +506,7 @@ export const GameViewport: React.FC = () => {
           const envTexture = handle.bakeEnvironment(envScene);
           if (envTexture) {
             sceneView.scene.environment = envTexture;
-            if ('environmentIntensity' in sceneView.scene) sceneView.scene.environmentIntensity = 0.85;
+            if ('environmentIntensity' in sceneView.scene) sceneView.scene.environmentIntensity = 0.92;
           }
 
           skyGeo.dispose();
@@ -423,6 +515,39 @@ export const GameViewport: React.FC = () => {
           groundMat.dispose();
           sunGeo.dispose();
           sunMat.dispose();
+
+          // Upgrade asynchronously to real 2K Poly Haven CC0 photographic HDRI IBL
+          void import('three/examples/jsm/loaders/RGBELoader.js')
+            .then(({ RGBELoader }) => {
+              if (disposed) return;
+              const rgbe = new RGBELoader();
+              rgbe.load(
+                '/textures/pbr/sky_daylight_2k.hdr',
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                (hdrTex: any) => {
+                  if (disposed) {
+                    hdrTex.dispose?.();
+                    return;
+                  }
+                  hdrTex.mapping = THREE.EquirectangularReflectionMapping;
+                  try {
+                    const pmrem = new THREE.PMREMGenerator(handle.renderer);
+                    const rt = pmrem.fromEquirectangular(hdrTex);
+                    sceneView.scene.environment = rt.texture;
+                    if ('environmentIntensity' in sceneView.scene) sceneView.scene.environmentIntensity = 1.05;
+                    hdrTex.dispose?.();
+                    pmrem.dispose?.();
+                  } catch {
+                    sceneView.scene.environment = hdrTex;
+                  }
+                },
+                undefined,
+                () => {
+                  // Keep procedural sky IBL fallback if offline
+                },
+              );
+            })
+            .catch(() => undefined);
         };
 
         bakeSkyIBL();
@@ -490,7 +615,11 @@ export const GameViewport: React.FC = () => {
           const frameEvents: SimEvent[] = [];
 
           // Fixed 60 Hz deterministic simulation ticks when deployed
-          if (activeOverlayRef.current === 'none') {
+          const isDeployed = activeOverlayRef.current === 'none';
+          if (input.enabled !== isDeployed) {
+            input.enabled = isDeployed;
+          }
+          if (isDeployed) {
             accumulator += rawDt;
             while (accumulator >= FIXED_SIM_DT) {
               const simInput = input.consumeInput(FIXED_SIM_DT);
@@ -579,8 +708,64 @@ export const GameViewport: React.FC = () => {
                 pushFeed(`${ev.label} (${ev.penetrated ? 'PENETRATED' : 'STOPPED'})`, 'warn');
               } else if (ev.type === 'TYRE_PUNCTURE') {
                 pushFeed(`BALLISTIC TYRE PUNCTURE: ${ev.wheelId} deflating (Ideal Gas leak)`, 'warn');
+              } else if (ev.type === 'BARRIER_IMPACT') {
+                if (ev.outcome === 'penetrated') {
+                  pushFeed(
+                    `WALLBANG: ${ev.materialName} (${ev.thicknessMm}mm) · ${Math.round(ev.entryVelMs)} → ${Math.round(ev.exitVelMs)} m/s`,
+                    'hit',
+                  );
+                } else if (ev.outcome === 'ricochet') {
+                  pushFeed(`RICOCHET off ${ev.materialName} @ ${Math.round(ev.exitVelMs)} m/s`, 'warn');
+                }
+              } else if (ev.type === 'BLAST_WAVE_HIT') {
+                pushFeed(
+                  `BLAST OVERPRESSURE: ${ev.peakOverpressureKpa.toFixed(1)} kPa (Mach ${ev.shockMach.toFixed(2)} · ${ev.barotraumaClass.toUpperCase()})`,
+                  'warn',
+                );
+              } else if (ev.type === 'COOK_OFF') {
+                pushFeed(`CHAMBER COOK-OFF @ ${Math.round(ev.barrelTempC)}°C!`, 'warn');
               } else if (ev.type === 'MED_COMPLETE') {
                 pushFeed(`TCCC Complete: ${ev.itemName}`, 'info');
+              } else if (ev.type === 'XP_GAINED') {
+                pushXpToast({
+                  label: ev.reason,
+                  sublabel: ev.weaponXp > 0 ? `+${ev.weaponXp} WEAPON MASTERY XP` : undefined,
+                  xpText: `+${ev.amount} XP`,
+                  tone: 'xp',
+                });
+                saveOperatorProfileToStorage(sim.exportOperatorProfile());
+              } else if (ev.type === 'LEVEL_UP') {
+                pushXpToast({
+                  label: `PROMOTED: ${ev.rankCode} ${ev.rankTitle}`,
+                  sublabel: `OPERATOR LEVEL ${ev.newLevel}`,
+                  xpText: `LV.${ev.newLevel}`,
+                  tone: 'level',
+                });
+                pushFeed(`RANK PROMOTION: ${ev.rankCode} ${ev.rankTitle} (LV.${ev.newLevel})`, 'qual');
+                saveOperatorProfileToStorage(sim.exportOperatorProfile());
+              } else if (ev.type === 'WEAPON_LEVEL_UP') {
+                pushXpToast({
+                  label: `${ev.weaponName} MASTERY`,
+                  sublabel: `WEAPON LEVEL ${ev.newLevel}`,
+                  xpText: `LV.${ev.newLevel}`,
+                  tone: 'level',
+                });
+                pushFeed(`WEAPON LEVEL UP: ${ev.weaponName} → LV.${ev.newLevel}`, 'qual');
+              } else if (ev.type === 'ATTACHMENT_UNLOCKED') {
+                pushXpToast({
+                  label: `UNLOCKED: ${ev.attachmentName}`,
+                  sublabel: `${ev.weaponName} // ${ev.slot.toUpperCase()}`,
+                  xpText: 'NEW MOD',
+                  tone: 'unlock',
+                });
+                pushFeed(`GUNSMITH UNLOCK: ${ev.attachmentName} (${ev.weaponName})`, 'qual');
+              } else if (ev.type === 'CONTRACT_COMPLETED') {
+                pushXpToast({
+                  label: `CONTRACT COMPLETE: ${ev.title}`,
+                  xpText: `+${ev.rewardXp} XP`,
+                  tone: 'unlock',
+                });
+                pushFeed(`CONTRACT COMPLETE: ${ev.title} (+${ev.rewardXp} XP)`, 'qual');
               }
             }
           }
@@ -679,12 +864,18 @@ export const GameViewport: React.FC = () => {
       sceneRef.current?.dispose();
       rendererRef.current?.dispose();
     };
-  }, [loadRealWorldSectorData, pushFeed, setOverlay]);
+  }, [loadRealWorldSectorData, pushFeed, pushXpToast, setOverlay]);
 
   const handleCanvasClick = () => {
     if (activeOverlay !== 'none') return;
     audioRef.current?.unlock();
     spatialAudioRef.current?.unlock();
+    if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    if (inputRef.current) {
+      inputRef.current.enabled = true;
+    }
     if (!isTouchDevice) {
       inputRef.current?.requestPointerLock();
     }
@@ -721,6 +912,7 @@ export const GameViewport: React.FC = () => {
           backendLabel={backendLabel}
           pointerLocked={pointerLocked}
           feedMessages={feedMessages}
+          xpFeed={xpFeed}
           hitMarker={hitMarker}
           killBanner={killBanner}
           confirmedKills={confirmedKills}
@@ -729,6 +921,12 @@ export const GameViewport: React.FC = () => {
           deviceStatus={deviceStatus}
           onOpenMenu={() => {
             audioRef.current?.playFoleyCue('ui_click');
+            handleMenuTabChange('deploy');
+            setOverlay('menu');
+          }}
+          onOpenGunsmith={() => {
+            audioRef.current?.playFoleyCue('ui_click');
+            handleMenuTabChange('gunsmith');
             setOverlay('menu');
           }}
           onOpenArmory={() => {
@@ -776,7 +974,7 @@ export const GameViewport: React.FC = () => {
         />
       )}
 
-      {/* Arma Reforger x WARDOGS Starting / Pause Menu over Live 3D Proving Ground */}
+      {/* Full WARDOGS Pre-Match Lobby, 3D Gunsmith, Loadouts, Career XP & Debrief */}
       {activeOverlay === 'menu' && snapshot && (
         <StartMenuOverlay
           snapshot={snapshot}
@@ -784,7 +982,10 @@ export const GameViewport: React.FC = () => {
           hasDeployed={hasDeployed}
           isFullscreen={isFullscreen}
           deviceStatus={deviceStatus}
+          initialTab={menuTab}
+          onTabChange={handleMenuTabChange}
           onDeploy={deployToRange}
+          onFinishSortie={handleFinishSortie}
           onOpenArmory={() => {
             audioRef.current?.unlock();
             audioRef.current?.playFoleyCue('ui_click');
@@ -809,6 +1010,117 @@ export const GameViewport: React.FC = () => {
           onLoadCustomCoords={handleLoadCustomCoords}
           osmStatus={osmStatus}
           onToggleFullscreen={toggleFullscreen}
+          onSelectOperation={(opId) => {
+            audioRef.current?.unlock();
+            audioRef.current?.playFoleyCue('ui_click');
+            if (!simRef.current) return;
+            const prevSectorId = simRef.current.sector.id;
+            simRef.current.setSelectedOperation(opId, true);
+            const snap = simRef.current.getSnapshot();
+            setSnapshot(snap);
+            persistProfile();
+            if (snap.sector.id !== prevSectorId) {
+              void loadRealWorldSectorData(
+                snap.sector.latDeg,
+                snap.sector.lonDeg,
+                snap.sector.osmRadiusM ?? 480,
+                snap.sector.id,
+                snap.sector.name,
+              );
+            }
+          }}
+          onSelectSquad={(squadId) => {
+            audioRef.current?.unlock();
+            audioRef.current?.playFoleyCue('ui_click');
+            if (!simRef.current) return;
+            simRef.current.setSelectedSquad(squadId, true);
+            setSnapshot(simRef.current.getSnapshot());
+            persistProfile();
+          }}
+          onSelectRole={(roleId) => {
+            audioRef.current?.unlock();
+            audioRef.current?.playFoleyCue('ui_click');
+            if (!simRef.current) return;
+            simRef.current.equipRole(roleId, true);
+            setSnapshot(simRef.current.getSnapshot());
+          }}
+          onSelectWeapon={(weaponId) => {
+            audioRef.current?.unlock();
+            audioRef.current?.playFoleyCue('ui_click');
+            if (!simRef.current) return;
+            simRef.current.equipWeaponInProvingGround(weaponId);
+            setSnapshot(simRef.current.getSnapshot());
+          }}
+          onSelectArmor={(armorId) => {
+            audioRef.current?.unlock();
+            audioRef.current?.playFoleyCue('ui_click');
+            if (!simRef.current) return;
+            simRef.current.equipArmor(armorId);
+            setSnapshot(simRef.current.getSnapshot());
+          }}
+          onSelectWeatherPreset={(preset: OpenGridWeatherPreset) => {
+            audioRef.current?.unlock();
+            audioRef.current?.playFoleyCue('ui_click');
+            if (!simRef.current) return;
+            simRef.current.setWeatherPreset(preset);
+            setSnapshot(simRef.current.getSnapshot());
+          }}
+          onSetLocalHour={(hour: number) => {
+            if (!simRef.current) return;
+            simRef.current.setLocalTimeHour(hour);
+            setSnapshot(simRef.current.getSnapshot());
+          }}
+          onEquipAttachment={(weaponId: string, slot: AttachmentSlot, attachmentId: string) => {
+            audioRef.current?.unlock();
+            audioRef.current?.playFoleyCue('ui_click');
+            if (!simRef.current) return;
+            if (simRef.current.equipWeaponAttachment(weaponId, slot, attachmentId)) {
+              setSnapshot(simRef.current.getSnapshot());
+              persistProfile();
+            }
+          }}
+          onResetWeapon={(weaponId: string) => {
+            audioRef.current?.unlock();
+            audioRef.current?.playFoleyCue('ui_click');
+            if (!simRef.current) return;
+            simRef.current.resetWeaponAttachments(weaponId);
+            setSnapshot(simRef.current.getSnapshot());
+            persistProfile();
+          }}
+          onToggleSandboxUnlock={(enabled: boolean) => {
+            audioRef.current?.unlock();
+            audioRef.current?.playFoleyCue('ui_click');
+            if (!simRef.current) return;
+            simRef.current.setSandboxUnlockAll(enabled);
+            setSnapshot(simRef.current.getSnapshot());
+            persistProfile();
+          }}
+          onApplyPreset={(index: number) => {
+            audioRef.current?.unlock();
+            audioRef.current?.playFoleyCue('ui_click');
+            if (!simRef.current) return;
+            simRef.current.applyLoadoutPreset(index);
+            setSnapshot(simRef.current.getSnapshot());
+            persistProfile();
+          }}
+          onSavePreset={(index: number) => {
+            audioRef.current?.unlock();
+            audioRef.current?.playFoleyCue('ui_click');
+            if (!simRef.current) return;
+            simRef.current.saveCurrentToPreset(index);
+            setSnapshot(simRef.current.getSnapshot());
+            persistProfile();
+            pushFeed(`Saved current kit to Loadout Slot 0${index + 1}.`, 'info');
+          }}
+          onChangeCallsign={(callsign: string) => {
+            if (!simRef.current) return;
+            simRef.current.setOperatorCallsign(callsign);
+            setSnapshot(simRef.current.getSnapshot());
+            persistProfile();
+          }}
+          onOrbitWeapon={(dy, dp) => sceneRef.current?.orbitGunsmith(dy, dp)}
+          onZoomWeapon={(dz) => sceneRef.current?.zoomGunsmith(dz)}
+          onResetOrbit={() => sceneRef.current?.resetGunsmithOrbit()}
         />
       )}
 

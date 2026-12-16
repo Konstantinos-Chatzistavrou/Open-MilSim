@@ -138,13 +138,15 @@ export class UWeaponRecoilSubsystem {
     staminaPct: number,
     armsHealthRatio: number,
     rng: () => number = Math.random,
+    recoilMult = 1.0,
   ): { momentumNs: number; energyJ: number; peakPitchImpulseRadS: number; linearVelMs: number } {
     const recoil = UBallisticsWorldSubsystem.computeSAAMIRecoil(weapon, ammo, weapon.suppressed, false);
     const params = UWeaponRecoilSubsystem.computeParams(weapon, stance, ads, staminaPct, armsHealthRatio);
+    const attMult = Math.max(0.45, Math.min(1.4, recoilMult));
 
     // Linear shoulder velocity: v_z = p / (m_weapon + m_effective_shoulder)
     const effectiveShoulderMassKg = stance === 'prone' ? 3.2 : ads ? 2.1 : 1.5;
-    const linearVelMs = recoil.momentumNs / (weapon.massKg + effectiveShoulderMassKg);
+    const linearVelMs = (recoil.momentumNs * attMult) / (weapon.massKg + effectiveShoulderMassKg);
     this.kickZVel += linearVelMs;
 
     // Angular torque impulse about torso/clavicle shoulder hinge:
@@ -155,7 +157,7 @@ export class UWeaponRecoilSubsystem {
     const stanceTorqueScale = stance === 'prone' ? 0.44 : stance === 'crouch' ? 0.74 : 1.0;
     const effectiveLeverM = params.boreAxisLeverM + 0.062;
     const peakPitchImpulseRadS =
-      ((recoil.momentumNs * effectiveLeverM) / params.rotationalInertiaKgM2) * stanceTorqueScale * 0.68;
+      ((recoil.momentumNs * attMult * effectiveLeverM) / params.rotationalInertiaKgM2) * stanceTorqueScale * 0.68;
 
     // Clamp extreme single-shot jump so heavy AMR-50 / shotguns feel massive yet physically controllable
     const clampedPitchVel = Math.min(4.8, peakPitchImpulseRadS);

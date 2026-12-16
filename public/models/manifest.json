@@ -1,3 +1,15 @@
 {
-  "installed": []
+  "installed": [
+    "optic_holo_1x.glb",
+    "wpn_amr_50.glb",
+    "wpn_ar_c4a.glb",
+    "wpn_ar_k545m.glb",
+    "wpn_ar_k76m.glb",
+    "wpn_bolt_sv338.glb",
+    "wpn_dmr_v939.glb",
+    "wpn_lmg_saw556.glb",
+    "wpn_lnch_at7.glb",
+    "wpn_shot_m1014g.glb",
+    "wpn_smg_rd9.glb"
+  ]
 }

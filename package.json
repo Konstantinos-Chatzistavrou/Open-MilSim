@@ -1,6 +1,7 @@
 {
   "name": "open-milsim",
   "version": "0.1.0",
+  "license": "Apache-2.0",
   "private": true,
   "scripts": {
     "dev": "next dev --turbopack",
@@ -9,7 +10,8 @@
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "assets:fetch": "node scripts/fetch-sketchfab-assets.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.511.0",

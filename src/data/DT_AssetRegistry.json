@@ -18,7 +18,8 @@
       "vertexCount": 42035,
       "faceCount": 83941,
       "localGlbPath": "/models/wpn_ar_c4a.glb",
-      "targetLengthM": 0.78
+      "targetLengthM": 0.78,
+      "yawOffsetDeg": 180
     },
     "wpn_ar_k76m": {
       "assetId": "wpn_ar_k76m",
@@ -183,7 +184,8 @@
       "vertexCount": 16751,
       "faceCount": 35960,
       "localGlbPath": "/models/wpn_dmr_v939.glb",
-      "targetLengthM": 0.85
+      "targetLengthM": 0.85,
+      "yawOffsetDeg": 180
     },
     "wpn_bolt_m24f": {
       "assetId": "wpn_bolt_m24f",
@@ -228,7 +230,8 @@
       "vertexCount": 4016,
       "faceCount": 7484,
       "localGlbPath": "/models/wpn_bolt_sv338.glb",
-      "targetLengthM": 1.06
+      "targetLengthM": 1.06,
+      "yawOffsetDeg": 180
     },
     "wpn_amr_50": {
       "assetId": "wpn_amr_50",

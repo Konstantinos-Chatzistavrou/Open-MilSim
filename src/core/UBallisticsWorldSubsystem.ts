@@ -14,6 +14,10 @@
 import type { AmmoSpec, WeaponSpec } from '../data/schemas';
 import { G1_TABLE, G7_TABLE, interpCd } from './dragTables';
 import type { UAtmosphericSubsystem } from './UAtmosphericSubsystem';
+import {
+  UBallisticPenetrationSubsystem,
+  type BallisticBarrierState,
+} from './UBallisticPenetrationSubsystem';
 import { UTerminalBallistics } from './UTerminalBallistics';
 import type { UWorldTerrainMath } from './UWorldTerrainMath';
 import type { DopeRow, DopeTable, HitZone, ProjectileState, RangeTargetState, SimEvent, Vec3 } from './types';
@@ -727,8 +731,10 @@ export class UBallisticsWorldSubsystem {
       tofS: number;
       penetrated: boolean;
       dropCm: number;
+      wallbangMaterial?: string;
     }) => void,
     rng: () => number = Math.random,
+    barriers: BallisticBarrierState[] = [],
   ): void {
     // Drain speed-of-sound delayed acoustic events (e.g. steel ping returning from 500m!)
     for (let i = this.acousticQueue.length - 1; i >= 0; i--) {
@@ -757,12 +763,94 @@ export class UBallisticsWorldSubsystem {
         const speed = Math.hypot(p.vx, p.vy, p.vz);
         const mach = speed / this.atmo.cAirMs;
 
+        // 0. Test swept segment against structural ballistic cover barriers (wallbang penetration & ricochet)
+        let bestBarrierHit = null;
+        for (const barrier of barriers) {
+          const bh = UBallisticPenetrationSubsystem.intersectSegmentBarrier(segStart, segEnd, barrier);
+          if (bh && (!bestBarrierHit || bh.t < bestBarrierHit.t)) {
+            bestBarrierHit = bh;
+          }
+        }
+
         // 1. Test swept segment against all range targets (choose earliest t)
         let bestHit: HitCandidate | null = null;
         for (const target of targets) {
           const hit = UBallisticsWorldSubsystem.intersectSegmentTarget(segStart, segEnd, target);
           if (hit && (!bestHit || hit.t < bestHit.t)) {
             bestHit = hit;
+          }
+        }
+
+        // Resolve structural barrier first if projectile meets cover before target
+        if (bestBarrierHit && (!bestHit || bestBarrierHit.t < bestHit.t)) {
+          const b = bestBarrierHit.barrier;
+          b.hitsCount += 1;
+          const outcome = UBallisticPenetrationSubsystem.resolveBarrierImpact(
+            p.ammo,
+            { x: p.vx, y: p.vy, z: p.vz },
+            bestBarrierHit.entryPos,
+            bestBarrierHit.normal,
+            b.thicknessM,
+            b.material,
+            rng,
+          );
+
+          events.push({
+            type: 'BARRIER_IMPACT',
+            barrierId: b.id,
+            barrierLabel: b.label,
+            material: b.material,
+            materialName: outcome.material.name,
+            outcome: outcome.kind,
+            pos: bestBarrierHit.entryPos,
+            exitPos: outcome.exitPosition,
+            normal: bestBarrierHit.normal,
+            entryVelMs: speed,
+            exitVelMs: outcome.exitVelocityMs,
+            thicknessMm: Math.round(b.thicknessM * 1000),
+            spallColorHex: outcome.material.spallColorHex,
+          });
+
+          if (p.ammo.explosiveLethalM) {
+            this.applyExplosiveBlast(bestBarrierHit.entryPos, p.ammo, targets, events, rng);
+            terminated = true;
+            break;
+          }
+
+          if (outcome.kind === 'penetrated') {
+            b.penetrationsCount += 1;
+            b.integrityPct = Math.max(25, b.integrityPct - p.ammo.massKg * speed * 0.14);
+            p.x = outcome.exitPosition.x;
+            p.y = outcome.exitPosition.y;
+            p.z = outcome.exitPosition.z;
+            p.vx = outcome.exitDirection.x * outcome.exitVelocityMs;
+            p.vy = outcome.exitDirection.y * outcome.exitVelocityMs;
+            p.vz = outcome.exitDirection.z * outcome.exitVelocityMs;
+            p.penetratedBarriers = (p.penetratedBarriers ?? 0) + 1;
+            p.lastPenetratedMaterial = outcome.material.name;
+            continue;
+          } else if (outcome.kind === 'ricochet' && p.bounces < 2) {
+            p.x = outcome.exitPosition.x;
+            p.y = outcome.exitPosition.y;
+            p.z = outcome.exitPosition.z;
+            p.vx = outcome.exitDirection.x * outcome.exitVelocityMs;
+            p.vy = outcome.exitDirection.y * outcome.exitVelocityMs;
+            p.vz = outcome.exitDirection.z * outcome.exitVelocityMs;
+            p.bounces += 1;
+            const distFromPlayer = Math.hypot(
+              bestBarrierHit.entryPos.x - playerPos.x,
+              bestBarrierHit.entryPos.y - playerPos.y,
+              bestBarrierHit.entryPos.z - playerPos.z,
+            );
+            this.acousticQueue.push({
+              delayS: distFromPlayer / Math.max(250, this.atmo.cAirMs),
+              event: { type: 'RICOCHET', pos: bestBarrierHit.entryPos },
+            });
+            continue;
+          } else {
+            b.integrityPct = Math.max(30, b.integrityPct - p.ammo.massKg * speed * 0.08);
+            terminated = true;
+            break;
           }
         }
 
@@ -809,6 +897,15 @@ export class UBallisticsWorldSubsystem {
           });
 
           if (bestHit.zone === 'steel') {
+            // Transfer physical linear-to-angular momentum impulse to hanging AR500 steel gong/IPSC pendulum!
+            const momentumNs = p.ammo.massKg * speed * 1.25;
+            const inertiaKgM2 = bestHit.target.kind === 'steel_gong' ? 0.52 : 0.96;
+            const leverM = bestHit.target.kind === 'steel_gong' ? 0.42 : 0.55;
+            bestHit.target.gongAngVelRadS = Math.min(
+              14,
+              (bestHit.target.gongAngVelRadS ?? 0) + (momentumNs * leverM) / inertiaKgM2,
+            );
+
             this.acousticQueue.push({
               delayS: soundDelayS,
               event: { type: 'STEEL_PING', rangeM: bestHit.target.rangeM, pos: bestHit.hitPos },
@@ -825,10 +922,11 @@ export class UBallisticsWorldSubsystem {
             tofS: p.age,
             penetrated: res.penetrated,
             dropCm: (bestHit.hitPos.y - (bestHit.target.position.y + 1.25)) * 100,
+            wallbangMaterial: p.lastPenetratedMaterial,
           });
 
           if (p.ammo.explosiveLethalM) {
-            this.applyExplosiveBlast(bestHit.hitPos, p.ammo, targets, events);
+            this.applyExplosiveBlast(bestHit.hitPos, p.ammo, targets, events, rng);
           }
 
           terminated = true;
@@ -856,7 +954,7 @@ export class UBallisticsWorldSubsystem {
           const surface = this.terrain.getSurface(p.x, p.z);
           events.push({ type: 'IMPACT_GROUND', pos: impactPos, surface, explosive: !!p.ammo.explosiveLethalM });
           if (p.ammo.explosiveLethalM) {
-            this.applyExplosiveBlast(impactPos, p.ammo, targets, events);
+            this.applyExplosiveBlast(impactPos, p.ammo, targets, events, rng);
           }
           terminated = true;
           break;
@@ -874,10 +972,67 @@ export class UBallisticsWorldSubsystem {
     ammo: AmmoSpec,
     targets: RangeTargetState[],
     events: SimEvent[],
+    rng: () => number = Math.random,
   ): void {
     const lethalM = ammo.explosiveLethalM ?? 5.0;
     const fragM = ammo.explosiveFragM ?? 15.0;
-    events.push({ type: 'EXPLOSION', pos, lethalRadiusM: lethalM });
+    const tntEquivalentKg = ammo.caliberMm >= 70 ? 0.55 : 0.045;
+    events.push({ type: 'EXPLOSION', pos, lethalRadiusM: lethalM, tntEquivalentKg });
+
+    // Spawn 16 physical Gurney/Mott high-velocity steel shrapnel fragments into the RK4 ballistics solver!
+    // Structural cover barriers genuinely intercept these fragments.
+    const fragAmmo: AmmoSpec = {
+      ...ammo,
+      id: 'shrapnel_steel_frag',
+      name: 'Explosive Steel Fragment',
+      caliberMm: 4.5,
+      diameterIn: 0.177,
+      lengthIn: 0.25,
+      massGrains: 18,
+      massKg: 0.00116,
+      dragModel: 'G1',
+      bcG1: 0.032,
+      bcG7: 0.016,
+      muzzleVelRefMs: 1180,
+      penNIJ: 'FRAG',
+      armorPenMmRHA: 3.0,
+      baseDamage: 38,
+      explosiveLethalM: undefined,
+      explosiveFragM: undefined,
+      tracerColorHex: '#f97316',
+      supersonic: true,
+    };
+    const fragCount = 16;
+    for (let k = 0; k < fragCount; k++) {
+      const az = (k / fragCount) * Math.PI * 2 + (rng() - 0.5) * 0.28;
+      const elev = 0.06 + rng() * 0.42;
+      const spd = 920 + rng() * 380;
+      const cosE = Math.cos(elev);
+      this.projectiles.push({
+        id: this.nextProjectileId++,
+        x: pos.x,
+        y: pos.y + 0.35,
+        z: pos.z,
+        prevX: pos.x,
+        prevY: pos.y + 0.35,
+        prevZ: pos.z,
+        vx: Math.cos(az) * cosE * spd,
+        vy: Math.sin(elev) * spd,
+        vz: Math.sin(az) * cosE * spd,
+        ammo: fragAmmo,
+        weaponId: 'shrapnel',
+        muzzleVelMs: spd,
+        sg: 1.5,
+        rightVec: { x: -Math.sin(az), y: 0, z: Math.cos(az) },
+        age: 0,
+        maxAge: 0.65,
+        fromPlayer: true,
+        crackedPlayer: false,
+        bounces: 1,
+        isFragment: true,
+      });
+    }
+
     for (const target of targets) {
       const dist = Math.hypot(target.position.x - pos.x, target.position.z - pos.z);
       if (dist <= fragM) {
@@ -891,6 +1046,7 @@ export class UBallisticsWorldSubsystem {
           }
         } else {
           target.knockdownTimerS = 2.5;
+          target.gongAngVelRadS = Math.min(14, (target.gongAngVelRadS ?? 0) + 8.5 * falloff);
         }
         target.hitCount += 1;
         target.lastHitZone = target.kind === 'anatomical' ? 'thorax' : 'steel';

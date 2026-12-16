@@ -118,12 +118,16 @@ export class TacticalFoleyAndTinnitusAudio {
     const pz = snapshot.player.position.z;
 
     for (const ev of events) {
-      if (ev.type === 'EXPLOSION') {
+      if (ev.type === 'BLAST_WAVE_HIT') {
+        // Real Kingery-Bulmash blast wave arrival: 35 kPa eardrum threshold drives ringing & low-pass muffle
+        const shock = Math.min(1, ev.peakOverpressureKpa / 65);
+        this.tinnitusLevel01 = Math.min(1, this.tinnitusLevel01 + shock * 0.92);
+      } else if (ev.type === 'EXPLOSION') {
         const dist = Math.hypot(ev.pos.x - px, ev.pos.y - py, ev.pos.z - pz);
         const blastRadius = Math.max(18, ev.lethalRadiusM * 4.5);
         if (dist < blastRadius) {
           const shock = Math.pow(1 - dist / blastRadius, 1.4);
-          this.tinnitusLevel01 = Math.min(1, this.tinnitusLevel01 + shock * 0.85);
+          this.tinnitusLevel01 = Math.min(1, this.tinnitusLevel01 + shock * 0.55);
         }
       } else if (ev.type === 'GUNSHOT' && !ev.suppressed) {
         const dist = Math.hypot(ev.pos.x - px, ev.pos.y - py, ev.pos.z - pz);

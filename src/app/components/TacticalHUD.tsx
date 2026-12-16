@@ -12,6 +12,7 @@ import {
   SlidersHorizontal,
   Target,
   Wind,
+  Wrench,
 } from 'lucide-react';
 import type { SimSnapshot, Stance } from '@/core/types';
 import { DT_Medical } from '@/data';
@@ -35,11 +36,20 @@ export interface KillConfirmationBanner {
   totalKills: number;
 }
 
+export interface XpToastItem {
+  id: number;
+  label: string;
+  sublabel?: string;
+  xpText: string;
+  tone: 'xp' | 'level' | 'unlock';
+}
+
 export interface TacticalHUDProps {
   snapshot: SimSnapshot;
   backendLabel: string;
   pointerLocked: boolean;
   feedMessages: Array<{ id: number; text: string; tone: 'info' | 'hit' | 'warn' | 'qual' }>;
+  xpFeed?: XpToastItem[];
   hitMarker?: HitMarkerState | null;
   killBanner?: KillConfirmationBanner | null;
   confirmedKills?: number;
@@ -47,6 +57,7 @@ export interface TacticalHUDProps {
   isFullscreen?: boolean;
   deviceStatus?: InputDeviceStatus;
   onOpenMenu?: () => void;
+  onOpenGunsmith?: () => void;
   onOpenArmory: () => void;
   onOpenDope: () => void;
   onOpenUE58: () => void;
@@ -101,6 +112,7 @@ export const TacticalHUD: React.FC<TacticalHUDProps> = ({
   backendLabel,
   pointerLocked,
   feedMessages,
+  xpFeed = [],
   hitMarker,
   killBanner,
   confirmedKills = 0,
@@ -108,6 +120,7 @@ export const TacticalHUD: React.FC<TacticalHUDProps> = ({
   isFullscreen: isFullscreenProp,
   deviceStatus,
   onOpenMenu,
+  onOpenGunsmith,
   onOpenArmory,
   onOpenDope,
   onOpenUE58,
@@ -303,6 +316,42 @@ export const TacticalHUD: React.FC<TacticalHUDProps> = ({
       )}
 
       {/* =================================================================== */}
+      {/* WARDOGS Floating XP, Level-Up & Attachment Unlock Feed              */}
+      {/* =================================================================== */}
+      {xpFeed.length > 0 && (
+        <div className="fixed right-4 top-[42%] z-20 flex w-[260px] -translate-y-1/2 flex-col gap-1.5 sm:right-8">
+          {xpFeed.slice(-4).map((item) => (
+            <div
+              key={item.id}
+              className={`mil-panel border-r-2 px-3 py-1.5 text-right shadow-lg ${
+                item.tone === 'level'
+                  ? 'border-r-[#d99b26] bg-[#1c1608]/92'
+                  : item.tone === 'unlock'
+                    ? 'border-r-[#8ec07c] bg-[#101c12]/92'
+                    : 'border-r-[#d99b26]/75 bg-[#0b0e11]/85'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-[0.12em]">
+                <span className="truncate text-[#e6e8e3]">{item.label}</span>
+                <span
+                  className={`shrink-0 tabular-nums ${
+                    item.tone === 'unlock' ? 'text-[#8ec07c]' : 'text-[#d99b26]'
+                  }`}
+                >
+                  {item.xpText}
+                </span>
+              </div>
+              {item.sublabel && (
+                <div className="mt-0.5 truncate text-[9px] uppercase tracking-[0.1em] text-[#9aa396]">
+                  {item.sublabel}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* =================================================================== */}
       {/* Rewarding WARDOGS / Hell-Let-Loose Tactical Kill Confirmation       */}
       {/* =================================================================== */}
       {killBanner && (
@@ -399,6 +448,20 @@ export const TacticalHUD: React.FC<TacticalHUDProps> = ({
             className="hidden md:inline-flex"
           />
         )}
+        {onOpenGunsmith && (
+          <ToolbarBtn
+            icon={<Wrench className="h-3.5 w-3.5" />}
+            label={`MOD · LV.${snapshot.progression.weapons[weapon.weapon.id]?.level ?? 1}`}
+            title="Open 3D Gunsmith Workbench"
+            onClick={onOpenGunsmith}
+            className="hidden sm:inline-flex"
+            accent="amber"
+          />
+        )}
+        <div className="hidden lg:flex items-center gap-1.5 border border-[#e6e8e3]/15 bg-[#0b0e11]/82 px-2 py-1 text-[9.5px] font-bold uppercase tracking-[0.1em] tabular-nums">
+          <span className="text-[#d99b26]">{snapshot.progression.rankCode}</span>
+          <span className="text-[#e6e8e3]">LV.{snapshot.progression.operatorLevel}</span>
+        </div>
         <ToolbarBtn
           icon={<RotateCcw className="h-3.5 w-3.5" />}
           label="RST"

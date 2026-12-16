@@ -132,7 +132,7 @@ export async function createWebGPURenderer(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let pmrem: any = null;
   const fx: { exposure: number; exposureGain: number; microContrast: number; vignette: number; bloom: number; ao: number; wetness: number; suppression: number; trauma: number; rainLens: number; visionMode: TacticalVisionMode } = {
-    exposure: 1.02, exposureGain: 1.0, microContrast: 0.22, vignette: 0.24, bloom: 0.3, ao: 0.8, wetness: 0, suppression: 0, trauma: 0, rainLens: 0, visionMode: 'normal',
+    exposure: 1.06, exposureGain: 1.02, microContrast: 0.28, vignette: 0.28, bloom: 0.28, ao: 0.95, wetness: 0, suppression: 0, trauma: 0, rainLens: 0, visionMode: 'normal',
   };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let visionModeUniform: any = null;
@@ -178,16 +178,16 @@ export async function createWebGPURenderer(
       if (!Ctor || typeof pass !== 'function' || typeof mrt !== 'function') return;
       const post = new Ctor(renderer);
       const scenePass = pass(scene, camera);
-      const useAO = quality === 'HIGH' && typeof aoFn === 'function' && typeof TSL.normalView !== 'undefined';
+      const useAO = quality !== 'LOW' && typeof aoFn === 'function' && typeof TSL.normalView !== 'undefined';
       scenePass.setMRT(useAO ? mrt({ output, normal: TSL.normalView, emissive }) : mrt({ output, emissive }));
       let color = scenePass.getTextureNode('output');
 
       if (useAO) {
         const aoPass = aoFn(scenePass.getTextureNode('depth'), scenePass.getTextureNode('normal'), camera);
         if (aoPass?.getTextureNode) {
-          if (aoPass.resolutionScale !== undefined) aoPass.resolutionScale = 0.5;
-          if (aoPass.radius) aoPass.radius.value = 0.45;
-          if (aoPass.scale) aoPass.scale.value = 1.1;
+          if (aoPass.resolutionScale !== undefined) aoPass.resolutionScale = quality === 'HIGH' ? 0.75 : 0.5;
+          if (aoPass.radius) aoPass.radius.value = 0.72;
+          if (aoPass.scale) aoPass.scale.value = 1.55;
           aoUniform = uniform(fx.ao);
           color = color.mul(mix(float(1), aoPass.getTextureNode().r, aoUniform));
         }

@@ -14,6 +14,7 @@ import type {
 } from '../core/UGeoProjectionSubsystem';
 import type { UWorldTerrainMath } from '../core/UWorldTerrainMath';
 import type { PBRTextureFactory } from './PBRTextureFactory';
+import { buildRealisticTreeGeometries, createBotanicalFoliageTexture } from './InstancedFoliageSystem';
 
 function pointInPolygon(x: number, z: number, poly: readonly LocalXZ[]): boolean {
   let inside = false;
@@ -51,46 +52,58 @@ export class RealWorldMapBuilder {
     canvas.height = 256;
     const ctx = canvas.getContext('2d');
     if (ctx) {
-      // Base wall color & realistic weathered plaster/brick/concrete/timber texture
+      // Base wall color & realistic weathered Mediterranean masonry/concrete/brick palette
       const baseColors: Record<RealWorldBuildingFootprint['material'], string> = {
-        stucco: '#cdc5b4',
-        concrete: '#8a8e91',
-        brick: '#8c5342',
-        wood: '#6b4c35',
-        metal: '#5c6670',
+        stucco: '#9a8e7a',
+        concrete: '#6c7072',
+        brick: '#724436',
+        wood: '#563e2c',
+        metal: '#485058',
       };
       ctx.fillStyle = baseColors[materialKind];
       ctx.fillRect(0, 0, 256, 256);
 
-      // Subtle weathering / masonry streaks
-      for (let i = 0; i < 420; i++) {
+      // Subtle weathering / masonry streaks & grime
+      for (let i = 0; i < 640; i++) {
         const x = (i * 53) % 256;
         const y = (i * 97) % 256;
-        ctx.fillStyle = i % 2 === 0 ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.05)';
-        ctx.fillRect(x, y, 10, 4);
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(18,16,14,0.11)' : 'rgba(220,210,195,0.06)';
+        ctx.fillRect(x, y, 12, 4);
       }
 
-      // Ground floor plinth / foundation band
-      ctx.fillStyle = 'rgba(30,32,35,0.28)';
-      ctx.fillRect(0, 226, 256, 30);
+      // Roofline eave shadow AO band + ground plinth damp AO
+      const topAo = ctx.createLinearGradient(0, 0, 0, 26);
+      topAo.addColorStop(0, 'rgba(12,14,16,0.48)');
+      topAo.addColorStop(1, 'rgba(12,14,16,0)');
+      ctx.fillStyle = topAo;
+      ctx.fillRect(0, 0, 256, 26);
 
-      // Realistic recessed tactical windows (2 rows x 4 columns)
+      const botAo = ctx.createLinearGradient(0, 212, 0, 256);
+      botAo.addColorStop(0, 'rgba(16,15,13,0)');
+      botAo.addColorStop(1, 'rgba(16,15,13,0.46)');
+      ctx.fillStyle = botAo;
+      ctx.fillRect(0, 212, 256, 44);
+
+      // Realistic deeply recessed tactical windows with lintels & shutters (2 rows x 4 columns)
       for (let row = 0; row < 2; row++) {
         for (let col = 0; col < 4; col++) {
           const wx = 18 + col * 60;
-          const wy = 24 + row * 102;
-          // Recessed frame shadow
-          ctx.fillStyle = '#25292e';
-          ctx.fillRect(wx - 3, wy - 3, 32, 46);
-          // Dark reflective glass
-          ctx.fillStyle = '#18222c';
+          const wy = 28 + row * 98;
+          // Recessed lintel & deep shadow
+          ctx.fillStyle = '#191c20';
+          ctx.fillRect(wx - 4, wy - 4, 34, 48);
+          // Dark reflective glass interior
+          ctx.fillStyle = '#0e151c';
           ctx.fillRect(wx, wy, 26, 40);
-          // Sky reflection diagonal glint
-          ctx.fillStyle = 'rgba(180,210,235,0.18)';
-          ctx.fillRect(wx + 2, wy + 2, 10, 16);
-          // Window sill
-          ctx.fillStyle = '#d4cec2';
-          ctx.fillRect(wx - 4, wy + 40, 34, 4);
+          // Subtle sky reflection glint + mullion bar
+          ctx.fillStyle = 'rgba(155,180,200,0.14)';
+          ctx.fillRect(wx + 2, wy + 2, 10, 14);
+          ctx.fillStyle = '#25292e';
+          ctx.fillRect(wx + 12, wy, 2, 40);
+          ctx.fillRect(wx, wy + 18, 26, 2);
+          // Weathered stone sill
+          ctx.fillStyle = '#8b8375';
+          ctx.fillRect(wx - 5, wy + 40, 36, 4);
         }
       }
     }
@@ -101,10 +114,22 @@ export class RealWorldMapBuilder {
     tex.repeat.set(0.14, 0.16);
     if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
 
+    let normalMap = undefined;
+    if (typeof window !== 'undefined' && THREE.TextureLoader) {
+      const loader = new THREE.TextureLoader();
+      normalMap = loader.load('/textures/pbr/plastered_wall_02_nor.jpg');
+      normalMap.wrapS = THREE.RepeatWrapping;
+      normalMap.wrapT = THREE.RepeatWrapping;
+      normalMap.repeat.set(0.28, 0.32);
+    }
+
     const mat = new THREE.MeshStandardMaterial({
       map: tex,
-      roughness: materialKind === 'metal' ? 0.55 : 0.88,
-      metalness: materialKind === 'metal' ? 0.45 : 0.04,
+      normalMap,
+      normalScale: normalMap ? new THREE.Vector2(0.85, 0.85) : undefined,
+      color: materialKind === 'stucco' ? 0xb5aa98 : 0xc8c2b8,
+      roughness: materialKind === 'metal' ? 0.50 : 0.92,
+      metalness: materialKind === 'metal' ? 0.48 : 0.02,
     });
     this.facadeMaterials.set(materialKind, mat);
     return mat;
@@ -120,10 +145,10 @@ export class RealWorldMapBuilder {
     const root = new THREE.Group();
     root.name = `osm_realworld_${payload.sectorId}`;
 
-    // 1. Extruded 1:1 OSM Buildings
-    const roofTerracottaMat = new THREE.MeshStandardMaterial({ color: 0x8b4632, roughness: 0.86, metalness: 0.04 });
-    const roofSlateMat = new THREE.MeshStandardMaterial({ color: 0x3b424a, roughness: 0.8, metalness: 0.12 });
-    const roofFlatMat = this.pbrFactory.createMaterial('concrete_pad', { color: 0x6b7075, repeatX: 2, repeatY: 2 });
+    // 1. Extruded 1:1 OSM Buildings (aged terracotta, slate & weathered concrete roofs)
+    const roofTerracottaMat = new THREE.MeshStandardMaterial({ color: 0x6b3526, roughness: 0.90, metalness: 0.03 });
+    const roofSlateMat = new THREE.MeshStandardMaterial({ color: 0x2d333a, roughness: 0.84, metalness: 0.12 });
+    const roofFlatMat = this.pbrFactory.createMaterial('concrete_pad', { color: 0x55595d, repeatX: 2, repeatY: 2 });
 
     for (const b of payload.buildings) {
       if (b.polygon.length < 3) continue;
@@ -191,21 +216,48 @@ export class RealWorldMapBuilder {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private buildRoads(root: any, roads: readonly RealWorldRoadPolyline[], terrainMath: UWorldTerrainMath): void {
     const THREE = this.THREE;
-    const asphaltMat = new THREE.MeshStandardMaterial({ color: 0x303438, roughness: 0.9, metalness: 0.04 });
-    const gravelMat = new THREE.MeshStandardMaterial({ color: 0x6b6254, roughness: 0.96, metalness: 0.02 });
-    const dirtMat = new THREE.MeshStandardMaterial({ color: 0x5c4d3b, roughness: 0.98, metalness: 0.01 });
+    const makeRoadMat = (prefix: string, fallbackHex: number, rough: number) => {
+      if (typeof window === 'undefined' || !THREE.TextureLoader) {
+        return new THREE.MeshStandardMaterial({ color: fallbackHex, roughness: rough, metalness: 0.02 });
+      }
+      const loader = new THREE.TextureLoader();
+      const map = loader.load(`/textures/pbr/${prefix}_diff.jpg`);
+      const nor = loader.load(`/textures/pbr/${prefix}_nor.jpg`);
+      const rgh = loader.load(`/textures/pbr/${prefix}_rough.jpg`);
+      for (const t of [map, nor, rgh]) {
+        t.wrapS = THREE.RepeatWrapping;
+        t.wrapT = THREE.RepeatWrapping;
+        t.anisotropy = 4;
+      }
+      if (THREE.SRGBColorSpace !== undefined) map.colorSpace = THREE.SRGBColorSpace;
+      return new THREE.MeshStandardMaterial({
+        map,
+        normalMap: nor,
+        roughnessMap: rgh,
+        roughness: rough,
+        metalness: 0.02,
+      });
+    };
+    const asphaltMat = makeRoadMat('aerial_asphalt_01', 0x303438, 0.88);
+    const gravelMat = makeRoadMat('gravel', 0x6b6254, 0.94);
+    const dirtMat = makeRoadMat('brown_mud_02', 0x5c4d3b, 0.96);
 
     for (const r of roads) {
       if (r.points.length < 2) continue;
       const mat = r.surface === 'asphalt' ? asphaltMat : r.surface === 'gravel' ? gravelMat : dirtMat;
       const halfW = r.widthM * 0.5;
       const positions: number[] = [];
+      const uvs: number[] = [];
       const indices: number[] = [];
+      let distAcc = 0;
 
       for (let i = 0; i < r.points.length; i++) {
         const cur = r.points[i];
         const prev = r.points[Math.max(0, i - 1)];
         const next = r.points[Math.min(r.points.length - 1, i + 1)];
+        if (i > 0) {
+          distAcc += Math.hypot(cur.x - prev.x, cur.z - prev.z);
+        }
         const dx = next.x - prev.x;
         const dz = next.z - prev.z;
         const len = Math.hypot(dx, dz) || 1;
@@ -219,6 +271,8 @@ export class RealWorldMapBuilder {
 
         positions.push(lx, terrainMath.getHeight(lx, lz) + 0.09, lz);
         positions.push(rx, terrainMath.getHeight(rx, rz) + 0.09, rz);
+        const vCoord = distAcc * 0.16;
+        uvs.push(0, vCoord, r.widthM * 0.18, vCoord);
 
         if (i < r.points.length - 1) {
           const base = i * 2;
@@ -229,6 +283,7 @@ export class RealWorldMapBuilder {
       if (indices.length > 0) {
         const geo = new THREE.BufferGeometry();
         geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+        geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
         geo.setIndex(indices);
         geo.computeVertexNormals();
         const mesh = new THREE.Mesh(geo, mat);
@@ -306,28 +361,57 @@ export class RealWorldMapBuilder {
     }
 
     if (treePositions.length > 0) {
+      const { trunkGeo, canopyGeo } = buildRealisticTreeGeometries(THREE, isNordic);
+      let barkMap = undefined;
+      let barkNor = undefined;
+      if (typeof window !== 'undefined' && THREE.TextureLoader) {
+        const loader = new THREE.TextureLoader();
+        barkMap = loader.load('/textures/pbr/bark_brown_01_diff.jpg');
+        barkNor = loader.load('/textures/pbr/bark_brown_01_nor.jpg');
+        for (const t of [barkMap, barkNor]) {
+          t.wrapS = THREE.RepeatWrapping;
+          t.wrapT = THREE.RepeatWrapping;
+          t.repeat.set(2, 4);
+        }
+        if (THREE.SRGBColorSpace !== undefined) barkMap.colorSpace = THREE.SRGBColorSpace;
+      }
+      const leafTex = createBotanicalFoliageTexture(THREE, isNordic ? 'pine' : 'broadleaf');
       const trunks = new THREE.InstancedMesh(
-        new THREE.CylinderGeometry(0.22, 0.36, 4.4, 6),
-        new THREE.MeshStandardMaterial({ color: 0x453224, roughness: 0.96 }),
+        trunkGeo,
+        new THREE.MeshStandardMaterial({
+          color: barkMap ? 0xc8beb0 : 0x453224,
+          map: barkMap,
+          normalMap: barkNor,
+          roughness: 0.94,
+        }),
         treePositions.length,
       );
       const crowns = new THREE.InstancedMesh(
-        new THREE.ConeGeometry(isNordic ? 1.85 : 2.25, isNordic ? 7.6 : 6.4, 7),
-        new THREE.MeshStandardMaterial({ color: isNordic ? 0x223832 : 0x2c4728, roughness: 0.92 }),
+        canopyGeo,
+        new THREE.MeshStandardMaterial({
+          map: leafTex ?? undefined,
+          alphaTest: 0.42,
+          side: THREE.DoubleSide,
+          roughness: 0.88,
+        }),
         treePositions.length,
       );
       const dummy = new THREE.Object3D();
+      const tint = new THREE.Color();
       treePositions.forEach((tp, idx) => {
-        dummy.position.set(tp.x, tp.y + 2.2 * tp.scale, tp.z);
-        dummy.scale.set(tp.scale, tp.scale, tp.scale);
+        dummy.position.set(tp.x, tp.y - 0.16, tp.z);
+        dummy.scale.set(tp.scale, tp.scale * (0.9 + (idx % 5) * 0.06), tp.scale);
         dummy.rotation.set(0, idx * 1.1, 0);
         dummy.updateMatrix();
         trunks.setMatrixAt(idx, dummy.matrix);
-
-        dummy.position.set(tp.x, tp.y + 5.6 * tp.scale, tp.z);
-        dummy.updateMatrix();
         crowns.setMatrixAt(idx, dummy.matrix);
+        const shade = 0.78 + ((idx * 37) % 100) * 0.0032;
+        tint.setRGB(shade, shade * 0.96, shade * 0.88);
+        crowns.setColorAt(idx, tint);
       });
+      trunks.instanceMatrix.needsUpdate = true;
+      crowns.instanceMatrix.needsUpdate = true;
+      if (crowns.instanceColor) crowns.instanceColor.needsUpdate = true;
       root.add(trunks, crowns);
     }
   }

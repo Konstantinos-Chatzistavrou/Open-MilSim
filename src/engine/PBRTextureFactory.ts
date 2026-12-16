@@ -15,6 +15,8 @@ export type PBRSurfacePreset =
   | 'walnut_wood'
   | 'cerakote_fde'
   | 'cerakote_od'
+  | 'cerakote_alpine'
+  | 'cerakote_multicam'
   | 'brass_casing'
   | 'concrete_pad'
   | 'gravel_corridor'
@@ -316,6 +318,59 @@ export class PBRTextureFactory {
           diffCtx.stroke();
         }
         return this.finalizeTextures(diffCanvas, bumpCanvas, roughCanvas, repeatX, repeatY, 0.008, 0.46, 0.72);
+      }
+
+      case 'cerakote_alpine': {
+        const rng = createSeededRng(7321);
+        diffCtx.fillStyle = '#d8dee4';
+        diffCtx.fillRect(0, 0, size, size);
+        bumpCtx.fillStyle = '#808080';
+        bumpCtx.fillRect(0, 0, size, size);
+        roughCtx.fillStyle = '#b8b8b8';
+        roughCtx.fillRect(0, 0, size, size);
+        const alpinePatches = ['#c4ccd4', '#adb8c2', '#e6ebf0', '#8f9ba6'];
+        for (let i = 0; i < 34; i++) {
+          diffCtx.fillStyle = alpinePatches[Math.floor(rng() * alpinePatches.length)];
+          diffCtx.beginPath();
+          const px = rng() * size;
+          const py = rng() * size;
+          diffCtx.ellipse(px, py, 14 + rng() * 34, 8 + rng() * 18, rng() * Math.PI, 0, Math.PI * 2);
+          diffCtx.fill();
+        }
+        for (let i = 0; i < 2400; i++) {
+          const x = Math.floor(rng() * size);
+          const y = Math.floor(rng() * size);
+          const d = rng() > 0.5 ? 255 : 120;
+          diffCtx.fillStyle = `rgba(${d},${d},${d},0.05)`;
+          diffCtx.fillRect(x, y, 2, 2);
+        }
+        return this.finalizeTextures(diffCanvas, bumpCanvas, roughCanvas, repeatX, repeatY, 0.006, 0.72, 0.14);
+      }
+
+      case 'cerakote_multicam': {
+        const rng = createSeededRng(8493);
+        diffCtx.fillStyle = '#7c765a';
+        diffCtx.fillRect(0, 0, size, size);
+        bumpCtx.fillStyle = '#808080';
+        bumpCtx.fillRect(0, 0, size, size);
+        roughCtx.fillStyle = '#bcbbbb';
+        roughCtx.fillRect(0, 0, size, size);
+        const camoColors = ['#535d42', '#9c8f6e', '#3e4234', '#b6ab8b', '#665b44'];
+        for (let i = 0; i < 46; i++) {
+          diffCtx.fillStyle = camoColors[Math.floor(rng() * camoColors.length)];
+          diffCtx.beginPath();
+          const px = rng() * size;
+          const py = rng() * size;
+          diffCtx.ellipse(px, py, 12 + rng() * 36, 7 + rng() * 20, rng() * Math.PI, 0, Math.PI * 2);
+          diffCtx.fill();
+        }
+        for (let i = 0; i < 2800; i++) {
+          const x = Math.floor(rng() * size);
+          const y = Math.floor(rng() * size);
+          diffCtx.fillStyle = rng() > 0.5 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.045)';
+          diffCtx.fillRect(x, y, 2, 2);
+        }
+        return this.finalizeTextures(diffCanvas, bumpCanvas, roughCanvas, repeatX, repeatY, 0.007, 0.74, 0.12);
       }
 
       case 'blued_steel': {

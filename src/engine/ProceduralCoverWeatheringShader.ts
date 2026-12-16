@@ -1,7 +1,8 @@
 // ============================================================================
-// LAYER 3A: ProceduralCoverWeatheringShader (Phase 20 — TSL Cover Weathering)
-// World-space procedural concrete & weathered steel node materials for
-// barriers, bunkers, walls, and range targets (zero external textures).
+// LAYER 3A: ProceduralCoverWeatheringShader (Photogrammetry Concrete & Steel)
+// World-space TSL weathered concrete & rusted steel node materials backed by
+// real Poly Haven CC0 brushed_concrete & rusty_metal_02 PBR maps + dynamic
+// rain streaks, ground damp AO, and wetness roughness response.
 // ============================================================================
 
 import type { SimSnapshot } from '../core/types';
@@ -23,59 +24,114 @@ export async function createWeatheredCoverMaterials(
 
   try {
     const TSL = await import('three/tsl');
-    const { positionWorld, normalWorld, uniform, float, vec3, sin, cos, abs, mix, clamp, smoothstep } = TSL;
+    const {
+      positionWorld,
+      normalWorld,
+      uniform,
+      float,
+      vec2,
+      vec3,
+      sin,
+      cos,
+      abs,
+      mix,
+      clamp,
+      smoothstep,
+      texture,
+    } = TSL;
+
+    const loadedTextures: Array<{ dispose?: () => void }> = [];
+    const loadTex = (url: string, isColor: boolean) => {
+      if (typeof window === 'undefined' || !THREE.TextureLoader) return null;
+      const tex = new THREE.TextureLoader().load(url);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.anisotropy = 8;
+      if (isColor && THREE.SRGBColorSpace !== undefined) tex.colorSpace = THREE.SRGBColorSpace;
+      loadedTextures.push(tex);
+      return tex;
+    };
+
+    const concDiff = loadTex('/textures/pbr/brushed_concrete_diff.jpg', true);
+    const concNor = loadTex('/textures/pbr/brushed_concrete_nor.jpg', false);
+    const concRough = loadTex('/textures/pbr/brushed_concrete_rough.jpg', false);
+    const steelDiff = loadTex('/textures/pbr/rusty_metal_02_diff.jpg', true);
+    const steelNor = loadTex('/textures/pbr/rusty_metal_02_nor.jpg', false);
+    const steelRoughTex = loadTex('/textures/pbr/rusty_metal_02_rough.jpg', false);
 
     const uWetness = uniform(0.0);
     const uRain01 = uniform(0.0);
     const wp = positionWorld;
     const nw = normalWorld;
 
-    const macroNoise = sin(wp.x.mul(0.85).add(wp.z.mul(0.72)))
-      .mul(cos(wp.y.mul(1.15).sub(wp.x.mul(0.45))))
-      .mul(0.5).add(0.5);
-    const medNoise = sin(wp.x.mul(3.4).sub(wp.z.mul(2.9)).add(wp.y.mul(2.1)))
-      .mul(0.5).add(0.5);
-    const microGrain = sin(wp.x.mul(19).add(wp.y.mul(23)).sub(wp.z.mul(17)))
-      .mul(0.5).add(0.5);
+    // World-space triplanar-ish UV for concrete pads, pillars & cover walls
+    const isTop = smoothstep(0.55, 0.85, abs(nw.y));
+    const uvHoriz = vec2(wp.x.mul(0.32), wp.z.mul(0.32));
+    const uvVert = vec2(wp.x.add(wp.z).mul(0.36), wp.y.mul(0.36));
+    const concUv = mix(uvVert, uvHoriz, isTop);
 
-    const streakWave = sin(wp.x.mul(7.5).add(wp.z.mul(7.5)).add(macroNoise.mul(2.8)))
-      .mul(0.5).add(0.5);
-    const isVertical = float(1).sub(smoothstep(0.45, 0.85, abs(nw.y)));
+    const macroNoise = sin(wp.x.mul(0.65).add(wp.z.mul(0.52)))
+      .mul(cos(wp.y.mul(0.95).sub(wp.x.mul(0.35))))
+      .mul(0.5)
+      .add(0.5);
+    const streakWave = sin(wp.x.mul(5.5).add(wp.z.mul(5.5)).add(macroNoise.mul(2.4)))
+      .mul(0.5)
+      .add(0.5);
+    const isVertical = float(1).sub(isTop);
     const rainStreaks = smoothstep(0.55, 0.92, streakWave).mul(isVertical);
-    const groundDamp = float(1).sub(smoothstep(0, 0.75, wp.y.max(0)));
+    const groundDamp = float(1).sub(smoothstep(0, 0.65, wp.y.max(0)));
 
-    const dryConcrete = vec3(0.50, 0.49, 0.46);
-    const grimeConcrete = vec3(0.28, 0.27, 0.24);
-    const blotchMix = clamp(macroNoise.mul(0.45).add(medNoise.mul(0.25)).add(microGrain.mul(0.12)), 0, 1);
+    let concreteCol;
+    let baseConcRough;
+    if (concDiff) {
+      // Sample real photogrammetry brushed concrete + subtle dirt/oil variation
+      const texCol = texture(concDiff, concUv).rgb;
+      const dirtTint = mix(vec3(0.72, 0.70, 0.66), vec3(0.92, 0.90, 0.86), macroNoise);
+      concreteCol = texCol.mul(dirtTint);
+      baseConcRough = concRough ? clamp(texture(concRough, concUv).r.mul(0.95).add(0.08), 0.65, 0.98) : float(0.88);
+    } else {
+      concreteCol = mix(vec3(0.30, 0.29, 0.27), vec3(0.46, 0.45, 0.42), macroNoise);
+      baseConcRough = float(0.88);
+    }
 
-    let concreteCol: any = mix(grimeConcrete, dryConcrete, blotchMix);
-    concreteCol = concreteCol.mul(float(1).sub(rainStreaks.mul(0.22)));
-    concreteCol = concreteCol.mul(float(1).sub(groundDamp.mul(0.28)));
-    const topEdgeBleach = smoothstep(0.82, 0.98, nw.y).mul(0.08);
-    concreteCol = mix(concreteCol, vec3(0.66, 0.65, 0.61), topEdgeBleach);
-    const wetDarken = float(1).sub(uWetness.mul(0.36)).sub(rainStreaks.mul(uRain01).mul(0.14));
-    concreteCol = concreteCol.mul(clamp(wetDarken, 0.42, 1));
+    concreteCol = concreteCol.mul(float(1).sub(rainStreaks.mul(0.24)));
+    concreteCol = concreteCol.mul(float(1).sub(groundDamp.mul(0.22)));
+    const wetDarken = float(1).sub(uWetness.mul(0.38)).sub(rainStreaks.mul(uRain01).mul(0.14));
+    concreteCol = concreteCol.mul(clamp(wetDarken, 0.38, 1));
+    const concreteRough = clamp(baseConcRough.sub(uWetness.mul(0.48)).sub(rainStreaks.mul(uRain01).mul(0.2)), 0.16, 0.96);
 
-    const baseRough = clamp(float(0.92).sub(medNoise.mul(0.12)).sub(microGrain.mul(0.06)), 0.72, 0.96);
-    const wetRoughDrop = uWetness.mul(0.48).add(rainStreaks.mul(uRain01).mul(0.22));
-    const concreteRough = clamp(baseRough.sub(wetRoughDrop), 0.16, 0.96);
-
-    const concreteMat = new THREE.MeshStandardNodeMaterial({ roughness: 0.88, metalness: 0.02 });
+    const concreteMat = new THREE.MeshStandardNodeMaterial({
+      roughness: 0.90,
+      metalness: 0.02,
+      normalMap: concNor ?? undefined,
+      normalScale: concNor ? new THREE.Vector2(0.85, 0.85) : undefined,
+    });
+    if (concNor) concNor.repeat.set(6, 3);
     concreteMat.colorNode = concreteCol;
     concreteMat.roughnessNode = concreteRough;
 
-    const rustMask = smoothstep(0.58, 0.88, macroNoise.mul(0.65).add(medNoise.mul(0.35)));
-    const steelBase = vec3(0.30, 0.32, 0.34);
-    const rustCol = vec3(0.36, 0.21, 0.14);
-    let steelCol: any = mix(steelBase, rustCol, rustMask.mul(0.55));
-    steelCol = steelCol.mul(float(1).sub(uWetness.mul(0.2)));
-    const steelRough = clamp(mix(float(0.42), float(0.84), rustMask).sub(uWetness.mul(0.26)), 0.14, 0.92);
-    const steelMetal = clamp(float(0.82).sub(rustMask.mul(0.52)), 0.18, 0.88);
+    let steelCol;
+    let baseSteelRough;
+    if (steelDiff) {
+      const sTex = texture(steelDiff, concUv.mul(1.25)).rgb;
+      steelCol = sTex.mul(vec3(0.62, 0.64, 0.66));
+      baseSteelRough = steelRoughTex ? clamp(texture(steelRoughTex, concUv.mul(1.25)).r, 0.32, 0.92) : float(0.56);
+    } else {
+      steelCol = mix(vec3(0.22, 0.24, 0.26), vec3(0.30, 0.20, 0.15), macroNoise.mul(0.5));
+      baseSteelRough = float(0.54);
+    }
+    steelCol = steelCol.mul(float(1).sub(uWetness.mul(0.22)));
+    const steelRough = clamp(baseSteelRough.sub(uWetness.mul(0.28)), 0.14, 0.92);
 
-    const steelMat = new THREE.MeshStandardNodeMaterial({ roughness: 0.48, metalness: 0.78 });
+    const steelMat = new THREE.MeshStandardNodeMaterial({
+      roughness: 0.52,
+      metalness: 0.72,
+      normalMap: steelNor ?? undefined,
+      normalScale: steelNor ? new THREE.Vector2(0.7, 0.7) : undefined,
+    });
+    if (steelNor) steelNor.repeat.set(4, 4);
     steelMat.colorNode = steelCol;
     steelMat.roughnessNode = steelRough;
-    steelMat.metalnessNode = steelMetal;
 
     const update = (snapshot: SimSnapshot) => {
       uWetness.value = Math.max(0, Math.min(1, snapshot.weather.wetness01));
@@ -84,6 +140,7 @@ export async function createWeatheredCoverMaterials(
     const dispose = () => {
       concreteMat.dispose?.();
       steelMat.dispose?.();
+      for (const t of loadedTextures) t.dispose?.();
     };
 
     return { concreteMat, steelMat, update, dispose };

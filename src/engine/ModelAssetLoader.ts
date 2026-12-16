@@ -190,7 +190,8 @@ export class ModelAssetLoader {
     if (typeof window === 'undefined' || typeof fetch === 'undefined') return false;
     const installed = await this.getInstalledLocalGlbs();
     const filename = url.split('/').pop() ?? '';
-    if (!installed.has(url) && !installed.has(filename)) {
+    const stem = filename.replace(/\.glb$/i, '');
+    if (!installed.has(url) && !installed.has(filename) && !installed.has(stem)) {
       return false;
     }
     try {
@@ -271,10 +272,11 @@ export class ModelAssetLoader {
     wrapper.name = 'glb_weapon_normalized';
 
     // Enable PBR shadows & clean material flags on all meshes
+    // First-person viewmodels receive world shadows without paying a 40k-vert shadow-map pass
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     rawScene.traverse((obj: any) => {
       if (obj.isMesh) {
-        obj.castShadow = true;
+        obj.castShadow = false;
         obj.receiveShadow = true;
         if (obj.material) {
           const mats = Array.isArray(obj.material) ? obj.material : [obj.material];

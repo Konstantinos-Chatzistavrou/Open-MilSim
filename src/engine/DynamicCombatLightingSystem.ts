@@ -102,6 +102,8 @@ export class DynamicCombatLightingSystem {
         this.triggerFlash({ x: ev.pos.x, y: ev.pos.y + 0.85, z: ev.pos.z }, 0xff8c2b, 65, radius, 0.62, true);
       } else if (ev.type === 'STEEL_PING' || ev.type === 'RICOCHET') {
         this.triggerFlash(ev.pos, 0xffe099, 4.5, 6, 0.035);
+      } else if (ev.type === 'BARRIER_IMPACT' && (ev.material === 'mild_steel' || ev.outcome === 'ricochet')) {
+        this.triggerFlash(ev.pos, 0xffd166, 5.2, 6.5, 0.042);
       }
     }
   }

@@ -87,6 +87,9 @@ export class InputController {
 
   private mouseFireHeld = false;
   private mouseAdsHeld = false;
+  private mouseDragLooking = false;
+  private lastDragClientX = 0;
+  private lastDragClientY = 0;
   private pendingYawRad = 0;
   private pendingPitchRad = 0;
   private fireJustPressed = false;
@@ -306,8 +309,12 @@ export class InputController {
     if (gp.inspectPressed) this.uiInspect = true;
 
     const kb = this.keybinds;
-    const kbX = (this.keys.has(kb.moveRight) ? 1 : 0) - (this.keys.has(kb.moveLeft) ? 1 : 0);
-    const kbZ = (this.keys.has(kb.moveForward) ? 1 : 0) - (this.keys.has(kb.moveBackward) ? 1 : 0);
+    const kbX =
+      (this.keys.has(kb.moveRight) || this.keys.has('ArrowRight') ? 1 : 0) -
+      (this.keys.has(kb.moveLeft) || this.keys.has('ArrowLeft') ? 1 : 0);
+    const kbZ =
+      (this.keys.has(kb.moveForward) || this.keys.has('ArrowUp') ? 1 : 0) -
+      (this.keys.has(kb.moveBackward) || this.keys.has('ArrowDown') ? 1 : 0);
     const kbLean: -1 | 0 | 1 = this.keys.has(kb.leanRight)
       ? 1
       : this.keys.has(kb.leanLeft)
@@ -529,9 +536,22 @@ export class InputController {
 
     const kb = this.keybinds;
 
-    // Prevent browser scrolling / button click when Space or Tab is pressed during gameplay
-    if ((e.code === kb.armory && kb.armory === 'Tab') || (this.enabled && e.code === kb.jump && kb.jump === 'Space')) {
+    // Prevent browser scrolling / button click when Space, Tab, or Arrow keys are pressed during gameplay
+    if (
+      (e.code === kb.armory && kb.armory === 'Tab') ||
+      (this.enabled &&
+        ((e.code === kb.jump && kb.jump === 'Space') ||
+          e.code === 'ArrowUp' ||
+          e.code === 'ArrowDown' ||
+          e.code === 'ArrowLeft' ||
+          e.code === 'ArrowRight'))
+    ) {
       e.preventDefault();
+    }
+
+    // Always track held movement keys even on repeat events (e.g. if held across menu close)
+    if (this.enabled) {
+      this.keys.add(e.code);
     }
 
     if (e.repeat) return;
@@ -607,8 +627,21 @@ export class InputController {
   };
 
   private handleMouseMove = (e: MouseEvent): void => {
-    if (!this.enabled || !this.isPointerLocked) return;
-    if (Math.abs(e.movementX) + Math.abs(e.movementY) >= 2) {
+    if (!this.enabled) return;
+    let dx = 0;
+    let dy = 0;
+    if (this.isPointerLocked) {
+      dx = e.movementX;
+      dy = e.movementY;
+    } else if (this.mouseDragLooking) {
+      dx = e.clientX - this.lastDragClientX;
+      dy = e.clientY - this.lastDragClientY;
+      this.lastDragClientX = e.clientX;
+      this.lastDragClientY = e.clientY;
+    } else {
+      return;
+    }
+    if (Math.abs(dx) + Math.abs(dy) >= 2) {
       this.activeDevice = 'kbm';
     }
     const magScale = Math.max(1, this.activeMagnification * 0.72);
@@ -616,13 +649,24 @@ export class InputController {
     const adsMult = adsActive ? this.adsSensitivityMult : 1.0;
     const sens = (this.baseSensitivity * adsMult) / magScale;
     const ySign = this.invertY ? 1 : -1;
-    this.pendingYawRad -= e.movementX * sens;
-    this.pendingPitchRad += e.movementY * sens * ySign;
+    this.pendingYawRad -= dx * sens;
+    this.pendingPitchRad += dy * sens * ySign;
   };
 
   private handleMouseDown = (e: MouseEvent): void => {
-    if (!this.enabled || !this.isPointerLocked) return;
+    if (!this.enabled) return;
     this.activeDevice = 'kbm';
+    if (!this.isPointerLocked) {
+      if (e.target === this.canvas) {
+        this.mouseDragLooking = true;
+        this.lastDragClientX = e.clientX;
+        this.lastDragClientY = e.clientY;
+        if (e.button === 2) {
+          this.mouseAdsHeld = true;
+        }
+      }
+      return;
+    }
     if (e.button === 0) {
       this.mouseFireHeld = true;
       this.fireJustPressed = true;
@@ -632,6 +676,7 @@ export class InputController {
   };
 
   private handleMouseUp = (e: MouseEvent): void => {
+    this.mouseDragLooking = false;
     if (e.button === 0) this.mouseFireHeld = false;
     else if (e.button === 2) this.mouseAdsHeld = false;
   };

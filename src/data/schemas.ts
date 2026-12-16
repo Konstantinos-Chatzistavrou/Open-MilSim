@@ -9,6 +9,67 @@ export type NIJRating = 'HG1' | 'HG2' | 'RF1' | 'RF2' | 'RF3' | 'RF3+' | 'FRAG' 
 export type WeaponClass = 'AR' | 'BR' | 'DMR' | 'SNIPER' | 'SMG' | 'LMG' | 'SHOTGUN' | 'PISTOL' | 'LAUNCHER';
 export type FireMode = 'SEMI' | 'BURST' | 'AUTO' | 'BOLT' | 'PUMP' | 'SINGLE';
 export type LoadoutSlot = 'primary' | 'secondary' | 'launcher';
+export type AttachmentSlot = 'optic' | 'muzzle' | 'barrel' | 'underbarrel' | 'magazine' | 'stock' | 'finish';
+export type WeaponFinishPreset =
+  | 'factory'
+  | 'cerakote_fde'
+  | 'cerakote_od'
+  | 'gunmetal_anodized'
+  | 'cerakote_alpine'
+  | 'cerakote_multicam';
+
+export interface AttachmentSpec {
+  readonly id: string;
+  readonly slot: AttachmentSlot;
+  readonly name: string;
+  readonly shortName: string;
+  readonly unlockWeaponLevel: number;
+  readonly compatibleClasses: readonly WeaponClass[];
+  readonly deltaMassKg: number;
+  readonly deltaMoa: number;
+  readonly deltaBarrelMm: number;
+  readonly deltaReloadMult: number;
+  readonly deltaMagMult: number;
+  readonly deltaBrakeGasReduction: number;
+  readonly recoilMult: number;
+  readonly swayMult: number;
+  readonly suppressedOverride?: boolean;
+  readonly opticSpec?: OpticSpec;
+  readonly finishPreset?: WeaponFinishPreset;
+  readonly visualStyle: string;
+  readonly description: string;
+}
+
+export interface WeaponLoadoutConfig {
+  opticId: string;
+  muzzleId: string;
+  barrelId: string;
+  underbarrelId: string;
+  magazineId: string;
+  stockId: string;
+  finishId: string;
+}
+
+export interface OperationModeSpec {
+  readonly id: string;
+  readonly name: string;
+  readonly code: string;
+  readonly subtitle: string;
+  readonly description: string;
+  readonly recommendedSectorId: string;
+  readonly xpMultiplier: number;
+  readonly targetFocus: string;
+}
+
+export interface SquadElementSpec {
+  readonly id: string;
+  readonly name: string;
+  readonly callsign: string;
+  readonly faction: string;
+  readonly defaultRoleId: string;
+  readonly description: string;
+  readonly members: readonly { callsign: string; role: string; status: 'READY' | 'IN BRIEFING' | 'STANDBY' }[];
+}
 
 export interface OpticSpec {
   readonly name: string;

@@ -120,7 +120,7 @@ export class UDynamicWeatherSubsystem {
   public config: DynamicWeatherConfig;
   private rngState = 1337;
   private simTimeS = 0;
-  private localHour = 13.5;
+  private localHour = 16.4;
 
   private cells: StormCell[] = [];
   private windVeerDeg = 0;
@@ -146,7 +146,7 @@ export class UDynamicWeatherSubsystem {
       seed: initial?.seed ?? 1337,
       latitudeDeg: initial?.latitudeDeg ?? 39.8936,
       dayOfYear: initial?.dayOfYear ?? 172,
-      startHourLocal: initial?.startHourLocal ?? 13.5,
+      startHourLocal: initial?.startHourLocal ?? 16.4,
       timeScale: initial?.timeScale ?? 1.0,
       baseAmbientC: initial?.baseAmbientC ?? 21,
       baseHumidity: initial?.baseHumidity ?? 0.48,

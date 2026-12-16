@@ -5,3 +5,4 @@ coverage/
 .env*.local
 *.tsbuildinfo
 next-env.d.ts
+public/models/*.glb

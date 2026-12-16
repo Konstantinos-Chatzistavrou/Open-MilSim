@@ -3,9 +3,13 @@
 // Zero DOM, Zero React, Zero Three.js. 1:1 portable to UE 5.8 C++.
 // ============================================================================
 
-import type { AmmoSpec, ArmorSpec, FireMode, SectorSpec, WeaponSpec } from '../data/schemas';
+import type { AmmoSpec, ArmorSpec, AttachmentSlot, FireMode, SectorSpec, WeaponLoadoutConfig } from '../data/schemas';
+import type { BallisticBarrierState, BallisticMaterialId } from './UBallisticPenetrationSubsystem';
+import type { ActiveBlastWaveState } from './UBlastOverpressureSubsystem';
 import type { DynamicWeatherSample } from './UDynamicWeatherSubsystem';
+import type { ProgressionSnapshot } from './UProgressionSubsystem';
 import type { VehicleSnapshot } from './UVehicleDynamicsSubsystem';
+import type { ResolvedWeaponSpec } from './UWeaponCustomizationSubsystem';
 import type { WeaponHandlingSnapshot } from './UWeaponRecoilSubsystem';
 
 export interface Vec3 {
@@ -58,6 +62,8 @@ export interface RangeTargetState {
   lastHitPenetrated: boolean;
   knockdownTimerS: number;
   resetAfterS: number;
+  gongAngleRad?: number;
+  gongAngVelRadS?: number;
 }
 
 export interface ProjectileState {
@@ -81,6 +87,9 @@ export interface ProjectileState {
   fromPlayer: boolean;
   crackedPlayer: boolean;
   bounces: number;
+  penetratedBarriers?: number;
+  lastPenetratedMaterial?: string;
+  isFragment?: boolean;
 }
 
 export interface DopeRow {
@@ -163,9 +172,11 @@ export interface PhysiologySnapshot {
 }
 
 export interface WeaponRuntimeSnapshot {
-  weapon: WeaponSpec;
+  weapon: ResolvedWeaponSpec;
   ammo: AmmoSpec;
   slot: 'primary' | 'secondary';
+  primaryWeaponId: string;
+  secondaryWeaponId: string;
   effectiveMuzzleVelMs: number;
   millerSg: number;
   recoilEnergyJ: number;
@@ -176,7 +187,13 @@ export interface WeaponRuntimeSnapshot {
   zeroDistM: number;
   zeroPitchMil: number;
   barrelTempC: number;
+  suppressorTempC: number;
   thermalMoaPenalty: number;
+  mirage01: number;
+  glow01: number;
+  cookOffRisk01: number;
+  coolingWatts: number;
+  fouling01: number;
   reloading: boolean;
   reloadProgress: number;
   boltCycling: boolean;
@@ -240,6 +257,8 @@ export interface SimSnapshot {
   physiology: PhysiologySnapshot;
   medicalInventory: Record<string, number>;
   targets: RangeTargetState[];
+  barriers: BallisticBarrierState[];
+  blastWaves: ActiveBlastWaveState[];
   projectiles: Array<{
     id: number;
     x: number;
@@ -253,6 +272,8 @@ export interface SimSnapshot {
     supersonic: boolean;
   }>;
   qualification: QualificationProgressSnapshot;
+  progression: ProgressionSnapshot;
+  weaponConfigs: Record<string, WeaponLoadoutConfig>;
   lastShotTelemetry: {
     targetLabel: string;
     rangeM: number;
@@ -263,6 +284,21 @@ export interface SimSnapshot {
     tofS: number;
     penetrated: boolean;
     dropCm: number;
+    wallbangMaterial?: string;
+  } | null;
+  lastBarrierTelemetry: {
+    barrierLabel: string;
+    materialName: string;
+    outcome: 'penetrated' | 'ricochet' | 'stopped';
+    entryVelMs: number;
+    exitVelMs: number;
+    thicknessMm: number;
+  } | null;
+  lastBlastTelemetry: {
+    peakOverpressureKpa: number;
+    shockMach: number;
+    scaledDistanceZ: number;
+    barotraumaClass: string;
   } | null;
 }
 
@@ -292,7 +328,31 @@ export type SimEvent =
       impactDir: Vec3;
     }
   | { type: 'STEEL_PING'; rangeM: number; pos: Vec3 }
-  | { type: 'EXPLOSION'; pos: Vec3; lethalRadiusM: number }
+  | { type: 'EXPLOSION'; pos: Vec3; lethalRadiusM: number; tntEquivalentKg?: number }
+  | {
+      type: 'BARRIER_IMPACT';
+      barrierId: string;
+      barrierLabel: string;
+      material: BallisticMaterialId;
+      materialName: string;
+      outcome: 'penetrated' | 'ricochet' | 'stopped';
+      pos: Vec3;
+      exitPos: Vec3;
+      normal: Vec3;
+      entryVelMs: number;
+      exitVelMs: number;
+      thicknessMm: number;
+      spallColorHex: string;
+    }
+  | {
+      type: 'BLAST_WAVE_HIT';
+      origin: Vec3;
+      peakOverpressureKpa: number;
+      shockMach: number;
+      scaledDistanceZ: number;
+      barotraumaClass: 'none' | 'concussive' | 'eardrum' | 'lung' | 'lethal';
+    }
+  | { type: 'COOK_OFF'; weaponId: string; barrelTempC: number }
   | { type: 'PLAYER_TRAUMA'; zone: HitZone; penetrated: boolean; keJ: number; label: string }
   | { type: 'MED_START'; itemId: string; itemName: string }
   | { type: 'MED_COMPLETE'; itemId: string; itemName: string }
@@ -303,7 +363,19 @@ export type SimEvent =
     }
   | { type: 'THUNDERCLAP'; delayS: number }
   | { type: 'TYRE_PUNCTURE'; vehicleId: string; wheelId: 'FL' | 'FR' | 'RL' | 'RR'; pos: Vec3 }
-  | { type: 'QUALIFICATION_UNLOCKED'; qualId: string; qualName: string };
+  | { type: 'QUALIFICATION_UNLOCKED'; qualId: string; qualName: string }
+  | { type: 'XP_GAINED'; amount: number; weaponXp: number; weaponId?: string; reason: string }
+  | { type: 'LEVEL_UP'; newLevel: number; rankCode: string; rankTitle: string }
+  | { type: 'WEAPON_LEVEL_UP'; weaponId: string; weaponName: string; newLevel: number }
+  | {
+      type: 'ATTACHMENT_UNLOCKED';
+      weaponId: string;
+      weaponName: string;
+      attachmentId: string;
+      attachmentName: string;
+      slot: AttachmentSlot;
+    }
+  | { type: 'CONTRACT_COMPLETED'; contractId: string; title: string; rewardXp: number };
 
 export type VerificationCategory =
   | 'atmosphere'
