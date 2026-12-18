@@ -98,6 +98,7 @@ export const GameViewport: React.FC = () => {
   const [hudReadout, setHudReadout] = useState<RangefinderReadout | null>(null);
   const [qualState, setQualState] = useState<QualificationState>(() => new BallisticQualificationSystem().getState());
   const [backendLabel, setBackendLabel] = useState('INITIALIZING WEBGPU...');
+  const [liveFps, setLiveFps] = useState(60);
   const [pointerLocked, setPointerLocked] = useState(false);
   const [activeOverlay, setActiveOverlay] = useState<ActiveOverlay>('menu');
   const [menuTab, setMenuTab] = useState<WardogsMenuTab>('deploy');
@@ -566,12 +567,22 @@ export const GameViewport: React.FC = () => {
         let adaptedExposureGain = 1.0;
         let accumulator = 0;
         let hudSyncCounter = 0;
+        let fpsFrames = 0;
+        let lastFpsSampleMs = lastTimeMs;
         let lastRangefinderUpdateMs = -Infinity;
         let lastQualificationUpdateMs = -Infinity;
 
         const frame = (nowMs: number) => {
           if (disposed) return;
           rafId = requestAnimationFrame(frame);
+
+          fpsFrames += 1;
+          if (nowMs - lastFpsSampleMs >= 500) {
+            const measured = Math.round((fpsFrames * 1000) / Math.max(1, nowMs - lastFpsSampleMs));
+            setLiveFps(measured);
+            fpsFrames = 0;
+            lastFpsSampleMs = nowMs;
+          }
 
           const rawDt = Math.min(0.05, Math.max(0.001, (nowMs - lastTimeMs) / 1000));
           lastTimeMs = nowMs;
@@ -634,11 +645,11 @@ export const GameViewport: React.FC = () => {
           const snap = sim.getSnapshot();
           qualification.processEvents(frameEvents, snap);
           qualification.update(activeOverlayRef.current === 'none' ? rawDt : 0);
-          if (nowMs - lastQualificationUpdateMs >= 100) {
+          if (nowMs - lastQualificationUpdateMs >= 200) {
             lastQualificationUpdateMs = nowMs;
             setQualState(qualification.getState());
           }
-          if (nowMs - lastRangefinderUpdateMs >= 100) {
+          if (nowMs - lastRangefinderUpdateMs >= 200) {
             lastRangefinderUpdateMs = nowMs;
             setHudReadout(
               computeRangefinderReadout(
@@ -819,9 +830,9 @@ export const GameViewport: React.FC = () => {
           });
           handle.render(sceneView.scene, sceneView.camera);
 
-          // Sync React HUD & live device badge at ~20 Hz
+          // Sync React HUD & live device badge at ~10 Hz (or immediately on discrete combat events)
           hudSyncCounter += 1;
-          if (hudSyncCounter >= 3 || frameEvents.length > 0) {
+          if (hudSyncCounter >= 6 || frameEvents.length > 0) {
             hudSyncCounter = 0;
             setSnapshot(snap);
             const st = input.getDeviceStatus();
@@ -910,6 +921,7 @@ export const GameViewport: React.FC = () => {
         <TacticalHUD
           snapshot={snapshot}
           backendLabel={backendLabel}
+          liveFps={liveFps}
           pointerLocked={pointerLocked}
           feedMessages={feedMessages}
           xpFeed={xpFeed}

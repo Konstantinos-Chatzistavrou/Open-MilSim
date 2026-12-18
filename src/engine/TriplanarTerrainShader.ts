@@ -7,6 +7,9 @@
 // ============================================================================
 
 import type { SimSnapshot } from '../core/types';
+import { getCachedPbrTexture } from './PbrAssetCache';
+import { getGoldenLineNoiseTextures } from './GoldenLineNoise';
+import { createSunlitGroundMaterial } from './GoldenLineMaterials';
 
 export interface TriplanarTerrainHandle {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -47,24 +50,12 @@ export async function createTriplanarTerrainMaterial(
       texture,
     } = TSL;
 
-    const loadedTextures: Array<{ dispose?: () => void }> = [];
-    const loadTex = (url: string, isColor: boolean) => {
-      if (typeof window === 'undefined' || !THREE.TextureLoader) return null;
-      const loader = new THREE.TextureLoader();
-      const tex = loader.load(url);
-      tex.wrapS = THREE.RepeatWrapping;
-      tex.wrapT = THREE.RepeatWrapping;
-      tex.anisotropy = 8;
-      if (isColor && THREE.SRGBColorSpace !== undefined) {
-        tex.colorSpace = THREE.SRGBColorSpace;
-      }
-      loadedTextures.push(tex);
-      return tex;
-    };
+    const loadTex = (url: string, isColor: boolean, repeatX = 1, repeatY = 1) =>
+      getCachedPbrTexture(THREE, url, { isColor, repeatX, repeatY, anisotropy: 4 });
 
     const grassDiff = loadTex('/textures/pbr/aerial_grass_rock_diff.jpg', true);
     const grassRough = loadTex('/textures/pbr/aerial_grass_rock_rough.jpg', false);
-    const grassNor = loadTex('/textures/pbr/aerial_grass_rock_nor.jpg', false);
+    const grassNor = loadTex('/textures/pbr/aerial_grass_rock_nor.jpg', false, 36, 72);
     const rockDiff = loadTex('/textures/pbr/aerial_rocks_02_diff.jpg', true);
     const rockRough = loadTex('/textures/pbr/aerial_rocks_02_rough.jpg', false);
     const gravelDiff = loadTex('/textures/pbr/gravel_diff.jpg', true);
@@ -76,6 +67,10 @@ export async function createTriplanarTerrainMaterial(
     const uPuddleDepth = uniform(0);
     const uRainRate = uniform(0);
     const uIce = uniform(0);
+    const uBounce = uniform(new THREE.Color(0.08, 0.06, 0.04));
+
+    const glNoise = getGoldenLineNoiseTextures(THREE);
+    const noiseTex = texture(glNoise.noise);
 
     const cGrass = new THREE.Color(palette.grassHex ?? 0x4b5c37);
     const cSoil = new THREE.Color(palette.soilHex ?? 0x524535);
@@ -99,10 +94,11 @@ export async function createTriplanarTerrainMaterial(
     const uvRock = vec2(wp.x.mul(0.068).add(wp.y.mul(0.085)), wp.z.mul(0.068).add(wp.y.mul(0.06)));
     const uvGravel = vec2(wp.x.mul(0.19), wp.z.mul(0.19));
 
-    // Smooth non-periodic macro patch weight (very low frequency organic hills/meadows, zero grid)
-    const patchA = sin(wp.x.mul(0.017).add(wp.z.mul(0.011))).mul(cos(wp.z.mul(0.015).sub(wp.x.mul(0.009))));
-    const patchB = sin(rx.mul(0.031).sub(rz.mul(0.023))).mul(0.5);
-    const macroPatch = clamp(patchA.add(patchB).mul(0.42).add(0.5), 0.0, 1.0);
+    // Golden Line multi-scale tileable noise breakup (broad 128m, medium 32m, fine 8m)
+    const glBroad = noiseTex.sample(wp.xz.div(128.0)).r;
+    const glMed = noiseTex.sample(vec2(rx, rz).div(32.0)).g;
+    const glFine = noiseTex.sample(wp.xz.div(8.0)).b;
+    const macroPatch = clamp(glBroad.mul(0.58).add(glMed.mul(0.32)).add(glFine.mul(0.10)), 0.0, 1.0);
 
     // Slope rock mask & firing-lane gravel road mask
     const rockMask = float(1.0).sub(smoothstep(0.74, 0.91, wn.y));
@@ -178,18 +174,33 @@ export async function createTriplanarTerrainMaterial(
     const finalRoughness = mix(puddleRough, float(0.1), uIce);
     const finalMetalness = clamp(puddleMask.mul(0.16).add(uIce.mul(0.12)), 0.0, 0.25);
 
-    const material = new THREE.MeshStandardNodeMaterial({
-      roughness: 0.9,
-      metalness: 0.02,
-      normalMap: grassNor ?? undefined,
-      normalScale: grassNor ? new THREE.Vector2(0.85, 0.85) : undefined,
-    });
+    // Golden Line SunlitGroundMaterial: directional-sun-only lift prevents low-sun washout,
+    // while grazing specular suppression kills the pale veil on dry turf/soil yet keeps wet puddles reflective.
+    const dryMatte = float(0.14).mul(float(1.0).sub(rockMask.mul(0.45)));
+    const specKeep = clamp(mix(dryMatte, float(1.0), clamp(uWetness.mul(0.55).add(puddleMask).add(uIce), 0.0, 1.0)), 0.10, 1.0);
+    const groundLift = mix(float(0.28), float(0.08), rockMask.add(roadMask).clamp(0.0, 1.0));
+
+    const material = createSunlitGroundMaterial(
+      THREE,
+      TSL,
+      {
+        lift: groundLift,
+        specular: specKeep,
+      },
+      {
+        roughness: 0.9,
+        metalness: 0.02,
+        normalMap: grassNor ?? undefined,
+        normalScale: grassNor ? new THREE.Vector2(0.85, 0.85) : undefined,
+      },
+    );
     if (grassNor) {
       grassNor.repeat.set(36, 72);
     }
     material.colorNode = finalColor;
     material.roughnessNode = finalRoughness;
     material.metalnessNode = finalMetalness;
+    material.emissiveNode = finalColor.mul(uBounce);
 
     let elapsedS = 0;
     const update = (snapshot: SimSnapshot, dt: number) => {
@@ -199,10 +210,18 @@ export async function createTriplanarTerrainMaterial(
       uPuddleDepth.value = Math.min(1, Math.max(0, snapshot.weather.puddleDepthMm / 4));
       uRainRate.value = snapshot.weather.rainMmPerHr;
       uIce.value = snapshot.weather.ice01;
+      const elev = Math.max(0, Math.min(1, (snapshot.weather.sunElevationDeg + 2) / 18));
+      const cloudAtten = 1 - snapshot.weather.cloudCover * 0.55;
+      const bounceScale = 0.065 * elev * cloudAtten;
+      const warm = Math.max(0, Math.min(1, (24 - snapshot.weather.sunElevationDeg) / 20));
+      uBounce.value.setRGB(
+        (0.92 + warm * 0.14) * bounceScale,
+        (0.82 - warm * 0.08) * bounceScale,
+        (0.66 - warm * 0.22) * bounceScale,
+      );
     };
     const dispose = () => {
       material.dispose?.();
-      for (const t of loadedTextures) t.dispose?.();
     };
     return { material, update, dispose };
   } catch {

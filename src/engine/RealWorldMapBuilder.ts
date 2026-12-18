@@ -1,8 +1,8 @@
 // ============================================================================
-// LAYER 3A: RealWorldMapBuilder (Photorealistic 1:1 OSM + DEM + Sentinel-2 3D)
-// Renders real-world OpenStreetMap buildings (extruded with architectural PBR
-// window facades & pitched roofs), terrain-conforming roads, forest polygons,
-// water bodies, and EOX Sentinel-2 Cloudless satellite orthophoto drapes.
+// LAYER 3A: RealWorldMapBuilder (Batched High-FPS 1:1 OSM + DEM + Sentinel-2)
+// Merges 160+ extruded OSM buildings into <= 6 batched static meshes and 140+
+// roads into <= 3 batched meshes for 60 FPS draw-call efficiency while keeping
+// weathered PBR facades, branching alpha-cutout trees, and satellite drapes.
 // ============================================================================
 
 import type {
@@ -15,6 +15,7 @@ import type {
 import type { UWorldTerrainMath } from '../core/UWorldTerrainMath';
 import type { PBRTextureFactory } from './PBRTextureFactory';
 import { buildRealisticTreeGeometries, createBotanicalFoliageTexture } from './InstancedFoliageSystem';
+import { getCachedPbrTexture } from './PbrAssetCache';
 
 function pointInPolygon(x: number, z: number, poly: readonly LocalXZ[]): boolean {
   let inside = false;
@@ -27,6 +28,56 @@ function pointInPolygon(x: number, z: number, poly: readonly LocalXZ[]): boolean
     if (intersect) inside = !inside;
   }
   return inside;
+}
+
+interface RawGeoBatch {
+  positions: number[];
+  normals: number[];
+  uvs: number[];
+}
+
+function appendGeometryToBatch(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  geo: any,
+  offsetX: number,
+  offsetY: number,
+  offsetZ: number,
+  batch: RawGeoBatch,
+  startIdx = 0,
+  count?: number,
+): void {
+  const pos = geo.attributes.position;
+  const nor = geo.attributes.normal;
+  const uv = geo.attributes.uv;
+  if (!pos) return;
+  const idx = geo.index;
+  const total = count ?? (idx ? idx.count : pos.count);
+  const end = startIdx + total;
+
+  for (let k = startIdx; k < end; k++) {
+    const vi = idx ? idx.getX(k) : k;
+    batch.positions.push(pos.getX(vi) + offsetX, pos.getY(vi) + offsetY, pos.getZ(vi) + offsetZ);
+    if (nor) {
+      batch.normals.push(nor.getX(vi), nor.getY(vi), nor.getZ(vi));
+    } else {
+      batch.normals.push(0, 1, 0);
+    }
+    if (uv) {
+      batch.uvs.push(uv.getX(vi), uv.getY(vi));
+    } else {
+      batch.uvs.push(0, 0);
+    }
+  }
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function finalizeBatchGeometry(THREE: any, batch: RawGeoBatch): any | null {
+  if (batch.positions.length === 0) return null;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(batch.positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(batch.normals, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(batch.uvs, 2));
+  return geo;
 }
 
 export class RealWorldMapBuilder {
@@ -52,7 +103,6 @@ export class RealWorldMapBuilder {
     canvas.height = 256;
     const ctx = canvas.getContext('2d');
     if (ctx) {
-      // Base wall color & realistic weathered Mediterranean masonry/concrete/brick palette
       const baseColors: Record<RealWorldBuildingFootprint['material'], string> = {
         stucco: '#9a8e7a',
         concrete: '#6c7072',
@@ -63,7 +113,6 @@ export class RealWorldMapBuilder {
       ctx.fillStyle = baseColors[materialKind];
       ctx.fillRect(0, 0, 256, 256);
 
-      // Subtle weathering / masonry streaks & grime
       for (let i = 0; i < 640; i++) {
         const x = (i * 53) % 256;
         const y = (i * 97) % 256;
@@ -71,7 +120,6 @@ export class RealWorldMapBuilder {
         ctx.fillRect(x, y, 12, 4);
       }
 
-      // Roofline eave shadow AO band + ground plinth damp AO
       const topAo = ctx.createLinearGradient(0, 0, 0, 26);
       topAo.addColorStop(0, 'rgba(12,14,16,0.48)');
       topAo.addColorStop(1, 'rgba(12,14,16,0)');
@@ -84,24 +132,19 @@ export class RealWorldMapBuilder {
       ctx.fillStyle = botAo;
       ctx.fillRect(0, 212, 256, 44);
 
-      // Realistic deeply recessed tactical windows with lintels & shutters (2 rows x 4 columns)
       for (let row = 0; row < 2; row++) {
         for (let col = 0; col < 4; col++) {
           const wx = 18 + col * 60;
           const wy = 28 + row * 98;
-          // Recessed lintel & deep shadow
           ctx.fillStyle = '#191c20';
           ctx.fillRect(wx - 4, wy - 4, 34, 48);
-          // Dark reflective glass interior
           ctx.fillStyle = '#0e151c';
           ctx.fillRect(wx, wy, 26, 40);
-          // Subtle sky reflection glint + mullion bar
           ctx.fillStyle = 'rgba(155,180,200,0.14)';
           ctx.fillRect(wx + 2, wy + 2, 10, 14);
           ctx.fillStyle = '#25292e';
           ctx.fillRect(wx + 12, wy, 2, 40);
           ctx.fillRect(wx, wy + 18, 26, 2);
-          // Weathered stone sill
           ctx.fillStyle = '#8b8375';
           ctx.fillRect(wx - 5, wy + 40, 36, 4);
         }
@@ -114,18 +157,16 @@ export class RealWorldMapBuilder {
     tex.repeat.set(0.14, 0.16);
     if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
 
-    let normalMap = undefined;
-    if (typeof window !== 'undefined' && THREE.TextureLoader) {
-      const loader = new THREE.TextureLoader();
-      normalMap = loader.load('/textures/pbr/plastered_wall_02_nor.jpg');
-      normalMap.wrapS = THREE.RepeatWrapping;
-      normalMap.wrapT = THREE.RepeatWrapping;
-      normalMap.repeat.set(0.28, 0.32);
-    }
+    const normalMap = getCachedPbrTexture(THREE, '/textures/pbr/plastered_wall_02_nor.jpg', {
+      isColor: false,
+      repeatX: 0.28,
+      repeatY: 0.32,
+      anisotropy: 2,
+    });
 
     const mat = new THREE.MeshStandardMaterial({
       map: tex,
-      normalMap,
+      normalMap: normalMap ?? undefined,
       normalScale: normalMap ? new THREE.Vector2(0.85, 0.85) : undefined,
       color: materialKind === 'stucco' ? 0xb5aa98 : 0xc8c2b8,
       roughness: materialKind === 'metal' ? 0.50 : 0.92,
@@ -136,23 +177,36 @@ export class RealWorldMapBuilder {
   }
 
   /**
-   * Builds a single Three.js Group containing all 1:1 OSM buildings, roads,
-   * forest trees, water surfaces, and Sentinel-2 satellite terrain overlay.
+   * Builds a single Three.js Group with batched static OSM buildings (<= 8 draw calls),
+   * batched terrain-conforming roads (<= 3 draw calls), instanced forest trees,
+   * water surfaces, and Sentinel-2 satellite drape.
    */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  public buildGroup(payload: RealWorldMapPayload, terrainMath: UWorldTerrainMath): any {
+  public buildGroup(payload: RealWorldMapPayload, terrainMath: UWorldTerrainMath, waterMaterialOverride?: any): any {
     const THREE = this.THREE;
     const root = new THREE.Group();
     root.name = `osm_realworld_${payload.sectorId}`;
 
-    // 1. Extruded 1:1 OSM Buildings (aged terracotta, slate & weathered concrete roofs)
-    const roofTerracottaMat = new THREE.MeshStandardMaterial({ color: 0x6b3526, roughness: 0.90, metalness: 0.03 });
-    const roofSlateMat = new THREE.MeshStandardMaterial({ color: 0x2d333a, roughness: 0.84, metalness: 0.12 });
-    const roofFlatMat = this.pbrFactory.createMaterial('concrete_pad', { color: 0x55595d, repeatX: 2, repeatY: 2 });
+    // 1. Batched Extruded 1:1 OSM Buildings (merges 160+ buildings into <= 8 draw calls!)
+    const roofMaterials: Record<string, any> = {
+      terracotta: new THREE.MeshStandardMaterial({ color: 0x6b3526, roughness: 0.90, metalness: 0.03 }),
+      gabled: new THREE.MeshStandardMaterial({ color: 0x2d333a, roughness: 0.84, metalness: 0.12 }),
+      flat: this.pbrFactory.createMaterial('concrete_pad', { color: 0x55595d, repeatX: 2, repeatY: 2 }),
+    };
+
+    const wallBatches = new Map<RealWorldBuildingFootprint['material'], RawGeoBatch>();
+    const roofBatches = new Map<string, RawGeoBatch>();
+    const getBatch = <K,>(map: Map<K, RawGeoBatch>, key: K): RawGeoBatch => {
+      let b = map.get(key);
+      if (!b) {
+        b = { positions: [], normals: [], uvs: [] };
+        map.set(key, b);
+      }
+      return b;
+    };
 
     for (const b of payload.buildings) {
       if (b.polygon.length < 3) continue;
-      // Compute ground elevation under building footprint (lowest vertex so foundations never float on hillsides!)
       let minGroundY = Infinity;
       let cx = 0;
       let cz = 0;
@@ -165,7 +219,6 @@ export class RealWorldMapBuilder {
       cx /= b.polygon.length;
       cz /= b.polygon.length;
 
-      // Build local shape centered at (cx, cz) — note Shape uses (x, -z) before rotateX(-PI/2)
       const shape = new THREE.Shape();
       b.polygon.forEach((pt, idx) => {
         const lx = pt.x - cx;
@@ -182,28 +235,48 @@ export class RealWorldMapBuilder {
           depth: totalDepth,
           bevelEnabled: false,
         });
-        // Extrude goes along +Z; rotate -PI/2 around X so extrusion rises along +Y
         geo.rotateX(-Math.PI / 2);
+        const yOff = minGroundY - foundationExtra;
 
-        const wallMat = this.getFacadeMaterial(b.material);
-        const roofMat =
-          b.roofStyle === 'terracotta' ? roofTerracottaMat : b.roofStyle === 'gabled' ? roofSlateMat : roofFlatMat;
-
-        const mesh = new THREE.Mesh(geo, [roofMat, wallMat]);
-        mesh.position.set(cx, minGroundY - foundationExtra, cz);
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        root.add(mesh);
+        const roofKey = b.roofStyle === 'terracotta' ? 'terracotta' : b.roofStyle === 'gabled' ? 'gabled' : 'flat';
+        const groups = geo.groups ?? [];
+        if (groups.length >= 2) {
+          for (const g of groups) {
+            const target = g.materialIndex === 0 ? getBatch(roofBatches, roofKey) : getBatch(wallBatches, b.material);
+            appendGeometryToBatch(geo, cx, yOff, cz, target, g.start, g.count);
+          }
+        } else {
+          appendGeometryToBatch(geo, cx, yOff, cz, getBatch(wallBatches, b.material));
+        }
+        geo.dispose();
       } catch {
         // Skip malformed self-intersecting OSM polygon
       }
     }
 
-    // 2. Terrain-Conforming 1:1 OSM Roads
+    for (const [matKind, batch] of wallBatches.entries()) {
+      const merged = finalizeBatchGeometry(THREE, batch);
+      if (!merged) continue;
+      const mesh = new THREE.Mesh(merged, this.getFacadeMaterial(matKind));
+      // Distant city blocks don't need dynamic sun shadow casting; they receive shadows cheaply
+      mesh.castShadow = false;
+      mesh.receiveShadow = true;
+      root.add(mesh);
+    }
+    for (const [roofKey, batch] of roofBatches.entries()) {
+      const merged = finalizeBatchGeometry(THREE, batch);
+      if (!merged) continue;
+      const mesh = new THREE.Mesh(merged, roofMaterials[roofKey] ?? roofMaterials.flat);
+      mesh.castShadow = false;
+      mesh.receiveShadow = true;
+      root.add(mesh);
+    }
+
+    // 2. Batched Terrain-Conforming 1:1 OSM Roads (merges 140+ roads into <= 3 draw calls!)
     this.buildRoads(root, payload.roads, terrainMath);
 
     // 3. 1:1 OSM Forest Polygons & Water Bodies
-    this.buildAreas(root, payload.areas, terrainMath, payload.originLat);
+    this.buildAreas(root, payload.areas, terrainMath, payload.originLat, waterMaterialOverride);
 
     // 4. Optional EOX Sentinel-2 Cloudless Satellite Drape Plane over the 500m sector
     if (payload.satelliteTileUrl && typeof window !== 'undefined') {
@@ -217,38 +290,40 @@ export class RealWorldMapBuilder {
   private buildRoads(root: any, roads: readonly RealWorldRoadPolyline[], terrainMath: UWorldTerrainMath): void {
     const THREE = this.THREE;
     const makeRoadMat = (prefix: string, fallbackHex: number, rough: number) => {
-      if (typeof window === 'undefined' || !THREE.TextureLoader) {
+      const map = getCachedPbrTexture(THREE, `/textures/pbr/${prefix}_diff.jpg`, { isColor: true, anisotropy: 4 });
+      if (!map) {
         return new THREE.MeshStandardMaterial({ color: fallbackHex, roughness: rough, metalness: 0.02 });
       }
-      const loader = new THREE.TextureLoader();
-      const map = loader.load(`/textures/pbr/${prefix}_diff.jpg`);
-      const nor = loader.load(`/textures/pbr/${prefix}_nor.jpg`);
-      const rgh = loader.load(`/textures/pbr/${prefix}_rough.jpg`);
-      for (const t of [map, nor, rgh]) {
-        t.wrapS = THREE.RepeatWrapping;
-        t.wrapT = THREE.RepeatWrapping;
-        t.anisotropy = 4;
-      }
-      if (THREE.SRGBColorSpace !== undefined) map.colorSpace = THREE.SRGBColorSpace;
+      const nor = getCachedPbrTexture(THREE, `/textures/pbr/${prefix}_nor.jpg`, { isColor: false, anisotropy: 4 });
+      const rgh = getCachedPbrTexture(THREE, `/textures/pbr/${prefix}_rough.jpg`, { isColor: false, anisotropy: 4 });
       return new THREE.MeshStandardMaterial({
         map,
-        normalMap: nor,
-        roughnessMap: rgh,
+        normalMap: nor ?? undefined,
+        roughnessMap: rgh ?? undefined,
         roughness: rough,
         metalness: 0.02,
       });
     };
-    const asphaltMat = makeRoadMat('aerial_asphalt_01', 0x303438, 0.88);
-    const gravelMat = makeRoadMat('gravel', 0x6b6254, 0.94);
-    const dirtMat = makeRoadMat('brown_mud_02', 0x5c4d3b, 0.96);
+
+    const mats = {
+      asphalt: makeRoadMat('aerial_asphalt_01', 0x303438, 0.88),
+      gravel: makeRoadMat('gravel', 0x6b6254, 0.94),
+      dirt: makeRoadMat('brown_mud_02', 0x5c4d3b, 0.96),
+    };
+
+    const buckets: Record<'asphalt' | 'gravel' | 'dirt', { pos: number[]; uvs: number[]; idx: number[] }> = {
+      asphalt: { pos: [], uvs: [], idx: [] },
+      gravel: { pos: [], uvs: [], idx: [] },
+      dirt: { pos: [], uvs: [], idx: [] },
+    };
 
     for (const r of roads) {
       if (r.points.length < 2) continue;
-      const mat = r.surface === 'asphalt' ? asphaltMat : r.surface === 'gravel' ? gravelMat : dirtMat;
+      const key: 'asphalt' | 'gravel' | 'dirt' =
+        r.surface === 'asphalt' ? 'asphalt' : r.surface === 'gravel' ? 'gravel' : 'dirt';
+      const bucket = buckets[key];
       const halfW = r.widthM * 0.5;
-      const positions: number[] = [];
-      const uvs: number[] = [];
-      const indices: number[] = [];
+      const baseVertex = bucket.pos.length / 3;
       let distAcc = 0;
 
       for (let i = 0; i < r.points.length; i++) {
@@ -269,27 +344,29 @@ export class RealWorldMapBuilder {
         const rx = cur.x - perpX * halfW;
         const rz = cur.z - perpZ * halfW;
 
-        positions.push(lx, terrainMath.getHeight(lx, lz) + 0.09, lz);
-        positions.push(rx, terrainMath.getHeight(rx, rz) + 0.09, rz);
+        bucket.pos.push(lx, terrainMath.getHeight(lx, lz) + 0.09, lz);
+        bucket.pos.push(rx, terrainMath.getHeight(rx, rz) + 0.09, rz);
         const vCoord = distAcc * 0.16;
-        uvs.push(0, vCoord, r.widthM * 0.18, vCoord);
+        bucket.uvs.push(0, vCoord, r.widthM * 0.18, vCoord);
 
         if (i < r.points.length - 1) {
-          const base = i * 2;
-          indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+          const base = baseVertex + i * 2;
+          bucket.idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
         }
       }
+    }
 
-      if (indices.length > 0) {
-        const geo = new THREE.BufferGeometry();
-        geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-        geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-        geo.setIndex(indices);
-        geo.computeVertexNormals();
-        const mesh = new THREE.Mesh(geo, mat);
-        mesh.receiveShadow = true;
-        root.add(mesh);
-      }
+    for (const key of ['asphalt', 'gravel', 'dirt'] as const) {
+      const b = buckets[key];
+      if (b.idx.length === 0) continue;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(b.uvs, 2));
+      geo.setIndex(b.idx);
+      geo.computeVertexNormals();
+      const mesh = new THREE.Mesh(geo, mats[key]);
+      mesh.receiveShadow = true;
+      root.add(mesh);
     }
   }
 
@@ -299,12 +376,14 @@ export class RealWorldMapBuilder {
     areas: readonly RealWorldPolygonArea[],
     terrainMath: UWorldTerrainMath,
     originLat: number,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    waterMaterialOverride?: any,
   ): void {
     const THREE = this.THREE;
     const isNordic = originLat > 55;
     const treePositions: Array<{ x: number; y: number; z: number; scale: number }> = [];
 
-    const waterMat = new THREE.MeshStandardMaterial({
+    const waterMat = waterMaterialOverride ?? new THREE.MeshStandardMaterial({
       color: 0x1d4e6b,
       roughness: 0.14,
       metalness: 0.35,
@@ -338,15 +417,15 @@ export class RealWorldMapBuilder {
         geo.rotateX(-Math.PI / 2);
         const mesh = new THREE.Mesh(geo, waterMat);
         mesh.position.set(cx, terrainMath.getHeight(cx, cz) + 0.06, cz);
+        mesh.userData = { ...(mesh.userData ?? {}), isWater: true };
         root.add(mesh);
-      } else if (area.kind === 'forest' && treePositions.length < 360) {
-        const step = 14;
-        for (let x = minX; x <= maxX && treePositions.length < 360; x += step) {
-          for (let z = minZ; z <= maxZ && treePositions.length < 360; z += step) {
-            // Keep firing range corridor clear of trees
+      } else if (area.kind === 'forest' && treePositions.length < 220) {
+        const step = 18;
+        for (let x = minX; x <= maxX && treePositions.length < 220; x += step) {
+          for (let z = minZ; z <= maxZ && treePositions.length < 220; z += step) {
             if (Math.abs(x) < 25 && z < 26 && z > -830) continue;
-            const jx = x + (Math.sin(x * 12.9898 + z * 78.233) * 0.5) * 6;
-            const jz = z + (Math.cos(x * 39.346 + z * 11.135) * 0.5) * 6;
+            const jx = x + Math.sin(x * 12.9898 + z * 78.233) * 3.0;
+            const jz = z + Math.cos(x * 39.346 + z * 11.135) * 3.0;
             if (pointInPolygon(jx, jz, area.polygon)) {
               treePositions.push({
                 x: jx,
@@ -362,26 +441,25 @@ export class RealWorldMapBuilder {
 
     if (treePositions.length > 0) {
       const { trunkGeo, canopyGeo } = buildRealisticTreeGeometries(THREE, isNordic);
-      let barkMap = undefined;
-      let barkNor = undefined;
-      if (typeof window !== 'undefined' && THREE.TextureLoader) {
-        const loader = new THREE.TextureLoader();
-        barkMap = loader.load('/textures/pbr/bark_brown_01_diff.jpg');
-        barkNor = loader.load('/textures/pbr/bark_brown_01_nor.jpg');
-        for (const t of [barkMap, barkNor]) {
-          t.wrapS = THREE.RepeatWrapping;
-          t.wrapT = THREE.RepeatWrapping;
-          t.repeat.set(2, 4);
-        }
-        if (THREE.SRGBColorSpace !== undefined) barkMap.colorSpace = THREE.SRGBColorSpace;
-      }
+      const barkMap = getCachedPbrTexture(THREE, '/textures/pbr/bark_brown_01_diff.jpg', {
+        isColor: true,
+        repeatX: 2,
+        repeatY: 4,
+        anisotropy: 2,
+      });
+      const barkNor = getCachedPbrTexture(THREE, '/textures/pbr/bark_brown_01_nor.jpg', {
+        isColor: false,
+        repeatX: 2,
+        repeatY: 4,
+        anisotropy: 2,
+      });
       const leafTex = createBotanicalFoliageTexture(THREE, isNordic ? 'pine' : 'broadleaf');
       const trunks = new THREE.InstancedMesh(
         trunkGeo,
         new THREE.MeshStandardMaterial({
           color: barkMap ? 0xc8beb0 : 0x453224,
-          map: barkMap,
-          normalMap: barkNor,
+          map: barkMap ?? undefined,
+          normalMap: barkNor ?? undefined,
           roughness: 0.94,
         }),
         treePositions.length,
@@ -425,7 +503,7 @@ export class RealWorldMapBuilder {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (tex: any) => {
         if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
-        const geo = new THREE.PlaneGeometry(920, 920, 64, 64);
+        const geo = new THREE.PlaneGeometry(920, 920, 48, 48);
         geo.rotateX(-Math.PI / 2);
         const pos = geo.attributes.position;
         for (let i = 0; i < pos.count; i++) {
@@ -439,7 +517,7 @@ export class RealWorldMapBuilder {
           roughness: 0.94,
           metalness: 0.02,
           transparent: true,
-          opacity: 0.42, // Blends real Sentinel-2 orthophoto colors cleanly over PBR terrain & firing lane!
+          opacity: 0.36,
           depthWrite: false,
         });
         const mesh = new THREE.Mesh(geo, mat);

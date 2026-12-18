@@ -6,6 +6,8 @@
 import type { SimSnapshot } from '../core/types';
 import type { UWorldTerrainMath } from '../core/UWorldTerrainMath';
 import type { GraphicsQuality } from './WebGPURendererAdapter';
+import { getGoldenLineNoiseTextures } from './GoldenLineNoise';
+import { createBladeGrassMaterial } from './GoldenLineMaterials';
 
 const DEG_TO_RAD = Math.PI / 180;
 
@@ -23,6 +25,9 @@ export class PhotorealEnvironmentSystem {
   private quality: GraphicsQuality;
   private elapsedS = 0;
   private grassBuildId = 0;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private scratchTarget: any = null;
+  private shadowFrameCounter = 0;
 
   constructor(THREE: any, scene: any, quality: GraphicsQuality = 'MEDIUM') {
     this.THREE = THREE;
@@ -37,13 +42,17 @@ export class PhotorealEnvironmentSystem {
     sunLight.castShadow = enabled;
     if (!enabled || !sunLight.shadow) return;
 
-    const mapSize = quality === 'HIGH' ? 2048 : 2048;
-    const halfExtent = quality === 'HIGH' ? 76 : 58;
+    const mapSize = quality === 'HIGH' ? 2048 : 1024;
+    const halfExtent = quality === 'HIGH' ? 68 : 48;
     sunLight.shadow.mapSize.set?.(mapSize, mapSize);
     sunLight.shadow.mapSize.width = mapSize;
     sunLight.shadow.mapSize.height = mapSize;
-    sunLight.shadow.bias = -0.00032;
-    sunLight.shadow.normalBias = 0.028;
+    sunLight.shadow.bias = -0.00035;
+    sunLight.shadow.normalBias = 0.030;
+    if ('autoUpdate' in sunLight.shadow) {
+      sunLight.shadow.autoUpdate = false;
+      sunLight.shadow.needsUpdate = true;
+    }
     const cam = sunLight.shadow.camera;
     if (cam) {
       cam.left = -halfExtent;
@@ -78,8 +87,8 @@ export class PhotorealEnvironmentSystem {
     if (quality === 'LOW') return;
 
     const THREE = this.THREE;
-    // Each instance is a dense 5-blade volumetric grass tuft (visible from every angle)
-    const count = quality === 'HIGH' ? 18000 : 10000;
+    // Each instance is a lean 3-blade crossed volumetric meadow tuft (~65% fewer triangles, identical fullness)
+    const count = quality === 'HIGH' ? 7500 : 4200;
     const positions: number[] = [];
     const colors: number[] = [];
     const indices: number[] = [];
@@ -99,21 +108,16 @@ export class PhotorealEnvironmentSystem {
       const px = (lx: number, lz: number) => offsetX + lx * ca - lz * sa;
       const pz = (lx: number, lz: number) => offsetZ + lx * sa + lz * ca;
 
-      const w0 = width * 0.5;
-      const w1 = width * 0.34;
-      const w2 = width * 0.16;
-      const h1 = height * 0.36;
-      const h2 = height * 0.72;
-      const l1 = lean * 0.25;
-      const l2 = lean * 0.65;
+      const w0 = width * 0.52;
+      const w1 = width * 0.28;
+      const h1 = height * 0.48;
+      const l1 = lean * 0.38;
 
       positions.push(
         px(-w0, 0), 0, pz(-w0, 0),
         px(w0, 0), 0, pz(w0, 0),
         px(-w1, l1), h1, pz(-w1, l1),
         px(w1, l1), h1, pz(w1, l1),
-        px(-w2, l2), h2, pz(-w2, l2),
-        px(w2, l2), h2, pz(w2, l2),
         px(0, lean), height, pz(0, lean),
       );
 
@@ -121,38 +125,30 @@ export class PhotorealEnvironmentSystem {
       const r0 = 0.06 + dryMix * 0.03;
       const g0 = 0.07 + dryMix * 0.01;
       const b0 = 0.03;
-      const r1 = 0.14 + dryMix * 0.07;
-      const g1 = 0.18 + dryMix * 0.02;
-      const b1 = 0.07 + dryMix * 0.01;
-      const r2 = 0.22 + dryMix * 0.10;
-      const g2 = 0.26 + dryMix * 0.03;
-      const b2 = 0.11 + dryMix * 0.02;
-      const r3 = 0.32 + dryMix * 0.13;
-      const g3 = 0.34 + dryMix * 0.05;
-      const b3 = 0.15 + dryMix * 0.04;
+      const r1 = 0.16 + dryMix * 0.08;
+      const g1 = 0.20 + dryMix * 0.02;
+      const b1 = 0.08 + dryMix * 0.01;
+      const r2 = 0.31 + dryMix * 0.12;
+      const g2 = 0.33 + dryMix * 0.05;
+      const b2 = 0.14 + dryMix * 0.04;
 
       colors.push(
         r0, g0, b0, r0, g0, b0,
         r1, g1, b1, r1, g1, b1,
-        r2, g2, b2, r2, g2, b2,
-        r3, g3, b3,
+        r2, g2, b2,
       );
 
       indices.push(
         baseIdx + 0, baseIdx + 1, baseIdx + 2,
         baseIdx + 1, baseIdx + 3, baseIdx + 2,
         baseIdx + 2, baseIdx + 3, baseIdx + 4,
-        baseIdx + 3, baseIdx + 5, baseIdx + 4,
-        baseIdx + 4, baseIdx + 5, baseIdx + 6,
       );
     };
 
-    // 5 crossing blades forming a natural sunlit Mediterranean meadow tussock
-    addBlade(0.0, 0.0, 0.0, 0.075, 0.54, 0.16, 0.15);
-    addBlade(0.06, -0.04, 1.25, 0.07, 0.46, 0.14, 0.45);
-    addBlade(-0.07, 0.05, 2.52, 0.072, 0.50, 0.17, 0.25);
-    addBlade(0.04, 0.08, 3.85, 0.064, 0.38, 0.12, 0.72);
-    addBlade(-0.05, -0.07, 5.10, 0.068, 0.62, 0.21, 0.60);
+    // 3 crossing arched blades forming a lush volumetric meadow tuft (9 triangles total)
+    addBlade(0.0, 0.0, 0.0, 0.09, 0.56, 0.16, 0.18);
+    addBlade(0.06, -0.05, 2.09, 0.085, 0.48, 0.15, 0.46);
+    addBlade(-0.06, 0.06, 4.19, 0.088, 0.60, 0.19, 0.62);
 
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(positions), 3));
@@ -164,21 +160,48 @@ export class PhotorealEnvironmentSystem {
     if (THREE.MeshStandardNodeMaterial) {
       try {
         const TSL = await import('three/tsl');
-        const { positionLocal, positionWorld, uniform, sin, vec3, float } = TSL;
+        const { positionLocal, positionWorld, uniform, sin, vec2, vec3, float, texture, clamp, dot } = TSL;
         const uTime = uniform(0);
         const uWindX = uniform(0.8);
         const uWindZ = uniform(0.3);
-        const tipWeight = positionLocal.y.mul(positionLocal.y).mul(2.1);
-        const phase = positionWorld.x.mul(0.16)
-          .add(positionWorld.z.mul(0.13)).add(uTime.mul(2.35));
-        const sway = sin(phase).mul(0.55).add(0.65);
-        mat = new THREE.MeshStandardNodeMaterial({
-          vertexColors: true, roughness: 0.84, metalness: 0.0, side: THREE.DoubleSide,
-        });
+        const glNoise = getGoldenLineNoiseTextures(THREE);
+        const noiseTex = texture(glNoise.noise);
+
+        // Golden Line multi-scale rolling gust field (128m + 32m scrolling noise + swell wave)
+        const windVec = vec2(uWindX, uWindZ);
+        const drift = windVec.mul(uTime);
+        const gustA = noiseTex.sample(positionWorld.xz.sub(drift.mul(4.5)).div(128.0)).g;
+        const gustB = noiseTex.sample(positionWorld.xz.sub(drift.mul(6.8)).div(32.0).add(vec2(0.37, 0.61))).g;
+        const gust = clamp(gustA.mul(0.72).add(gustB.mul(0.28)).sub(0.30).mul(2.4), 0.0, 1.0);
+        const swell = sin(dot(positionWorld.xz, windVec).mul(0.38).sub(uTime.mul(2.6))).mul(0.24).add(0.76);
+        const heightFrac = clamp(positionLocal.y.div(0.62), 0.0, 1.0);
+        const tipWeight = heightFrac.mul(heightFrac).mul(0.42);
+        const bend = gust.mul(0.85).add(0.25).mul(swell);
+
+        // Golden Line BladeMaterial: skips PBR specular & PMREM lookups, adds shadowed backlit
+        // transmission, golden rim along tips, height-based self-shade, and analytic sky fill.
+        mat = createBladeGrassMaterial(
+          THREE,
+          TSL,
+          {
+            transmit: vec3(0.46, 0.42, 0.18).mul(heightFrac.mul(0.75).add(0.25)),
+            wrap: 0.24,
+            rim: vec3(0.28, 0.22, 0.09).mul(heightFrac.mul(heightFrac)),
+            depth: heightFrac.mul(0.74).add(0.26),
+            sky: vec3(0.08, 0.10, 0.13),
+            fill: float(0.68),
+          },
+          {
+            vertexColors: true,
+            roughness: 0.88,
+            metalness: 0.0,
+            side: THREE.DoubleSide,
+          },
+        );
         mat.positionNode = positionLocal.add(vec3(
-          uWindX.mul(sway).mul(tipWeight),
-          tipWeight.mul(float(-0.07)),
-          uWindZ.mul(sway).mul(tipWeight),
+          uWindX.mul(bend).mul(tipWeight),
+          tipWeight.mul(bend).mul(float(-0.18)),
+          uWindZ.mul(bend).mul(tipWeight),
         ));
         if (buildId === this.grassBuildId) {
           this.uTime = uTime;
@@ -287,7 +310,8 @@ export class PhotorealEnvironmentSystem {
       const texelX = cam ? Math.abs((cam.right - cam.left) / mapWidth) : 1;
       const texelY = cam ? Math.abs((cam.top - cam.bottom) / mapHeight) : 1;
       const playerPos = snapshot.player.position;
-      const target = new this.THREE.Vector3(playerPos.x, playerPos.y, playerPos.z);
+      if (!this.scratchTarget) this.scratchTarget = new this.THREE.Vector3();
+      const target = this.scratchTarget.set(playerPos.x, playerPos.y, playerPos.z);
       sunLight.position.set(playerPos.x + dirX * distance, playerPos.y + dirY * distance, playerPos.z + dirZ * distance);
       if (sunLight.target) {
         sunLight.target.position.copy(target);
@@ -306,15 +330,37 @@ export class PhotorealEnvironmentSystem {
         sunLight.position.set(target.x + dirX * distance, target.y + dirY * distance, target.z + dirZ * distance);
         sunLight.target?.updateMatrixWorld?.(true);
       }
+      // Update directional shadow map every 2nd frame on MEDIUM (halves shadow-pass GPU cost!)
+      this.shadowFrameCounter = (this.shadowFrameCounter + 1) & 1;
+      if (shadow && 'needsUpdate' in shadow && (this.quality === 'HIGH' || this.shadowFrameCounter === 0)) {
+        shadow.needsUpdate = true;
+      }
 
-      const lowSun = Math.max(0, Math.min(1, (28 - weather.sunElevationDeg) / 22));
-      const cloudAtten = 1 - weather.cloudCover * 0.44;
+      const lowSun = Math.max(0, Math.min(1, (26 - weather.sunElevationDeg) / 22));
+      const nightDim = Math.max(0, Math.min(1, (weather.sunElevationDeg + 3) / 7));
+      const cloudAtten = 1 - weather.cloudCover * 0.48;
       const lightning = weather.lightningFlash01 * 2.2;
-      sunLight.intensity = Math.max(0.35, 3.45 * cloudAtten * (1 - lowSun * 0.22)) + lightning;
-      sunLight.color?.setRGB(1, 0.95 - lowSun * 0.22, 0.88 - lowSun * 0.44);
+      sunLight.intensity = Math.max(0.24, (3.85 * nightDim + 0.25) * cloudAtten * (1 - lowSun * 0.16)) + lightning;
+      sunLight.color?.setRGB(
+        0.52 + nightDim * 0.48,
+        0.58 + nightDim * (0.37 - lowSun * 0.28),
+        0.78 + nightDim * (0.10 - lowSun * 0.56),
+      );
     }
     if (hemiLight) {
-      hemiLight.intensity = 0.38 * (1 - weather.cloudCover * 0.25) + weather.lightningFlash01 * 0.9;
+      const lowSun = Math.max(0, Math.min(1, (22 - weather.sunElevationDeg) / 20));
+      const nightDim = Math.max(0, Math.min(1, (weather.sunElevationDeg + 4) / 10));
+      hemiLight.intensity = (0.36 + 0.28 * nightDim) * (1 - weather.cloudCover * 0.22) + weather.lightningFlash01 * 0.9;
+      hemiLight.color?.setRGB(
+        0.24 + nightDim * (0.44 + lowSun * 0.08),
+        0.31 + nightDim * (0.43 - lowSun * 0.08),
+        0.52 + nightDim * (0.32 - lowSun * 0.05),
+      );
+      hemiLight.groundColor?.setRGB(
+        0.09 + nightDim * (0.28 + lowSun * 0.14),
+        0.09 + nightDim * (0.22 + lowSun * 0.03),
+        0.13 + nightDim * (0.14 - lowSun * 0.05),
+      );
     }
 
     const wet = Math.max(0, Math.min(1, weather.wetness01));

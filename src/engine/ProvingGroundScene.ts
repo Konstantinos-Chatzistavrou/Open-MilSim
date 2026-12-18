@@ -18,10 +18,13 @@ import { PhotorealEnvironmentSystem } from './PhotorealEnvironmentSystem';
 import { BallisticVFXSystem } from './BallisticVFXSystem';
 import { createTriplanarTerrainMaterial, type TriplanarTerrainHandle } from './TriplanarTerrainShader';
 import { createPhysicalSkyDome, type PhysicalSkyHandle } from './PhysicalSkySystem';
+import { createGoldenLineWaterMaterial, type GoldenLineWaterHandle } from './GoldenLineWater';
+import { createAmbientBirds, type AmbientBirdsHandle } from './AmbientBirdsSystem';
 import { WeaponSurfaceFXSystem } from './WeaponSurfaceFXSystem';
 import { VolumetricAtmosphereSystem } from './VolumetricAtmosphereSystem';
 import { InstancedFoliageSystem } from './InstancedFoliageSystem';
 import { EnvironmentPropLoader } from './EnvironmentPropLoader';
+import { getCachedPbrTexture } from './PbrAssetCache';
 import { VehicleSurfaceFXSystem } from './VehicleSurfaceFXSystem';
 import { BallisticDecalAndBrassSystem } from './BallisticDecalAndBrassSystem';
 import { DynamicCombatLightingSystem } from './DynamicCombatLightingSystem';
@@ -231,6 +234,8 @@ export class ProvingGroundScene {
   private terrainShaderGen = 0;
   private physicalSky: PhysicalSkyHandle | null = null;
   private physicalSkyGen = 0;
+  private goldenWater: GoldenLineWaterHandle | null = null;
+  private ambientBirds: AmbientBirdsHandle | null = null;
   private impactDecals: ImpactDecalEntry[] = [];
   private readonly maxImpactDecals = 32;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -416,7 +421,11 @@ export class ProvingGroundScene {
       this.realWorldGroup = null;
     }
     if (this.terrainMathRef) {
-      this.realWorldGroup = this.realWorldBuilder.buildGroup(payload, this.terrainMathRef);
+      this.realWorldGroup = this.realWorldBuilder.buildGroup(
+        payload,
+        this.terrainMathRef,
+        this.goldenWater?.material,
+      );
       this.scene.add(this.realWorldGroup);
     }
   }
@@ -427,6 +436,13 @@ export class ProvingGroundScene {
     this.terrainShader?.dispose();
     this.terrainShader = null;
     this.physicalSkyGen++;
+    if (this.ambientBirds) {
+      this.scene.remove(this.ambientBirds.mesh);
+      this.ambientBirds.dispose();
+      this.ambientBirds = null;
+    }
+    this.goldenWater?.dispose();
+    this.goldenWater = null;
     if (this.physicalSky) {
       this.scene.remove(this.physicalSky.mesh);
       this.physicalSky.dispose();
@@ -483,7 +499,7 @@ export class ProvingGroundScene {
     this.scene.background = new THREE.Color(snapshot.sector.skyHex);
     this.scene.fog = new THREE.FogExp2(snapshot.sector.fogHex, snapshot.sector.fogDensity * 0.68);
 
-    // 0. Procedural Atmospheric Sky Dome
+    // 0. Golden Line Unified Atmospheric Sky Dome, Far Ridgelines, Valley Fog, Water & Birds
     this.buildSkyDome(snapshot);
     if (quality !== 'LOW') {
       void createPhysicalSkyDome(THREE, 1100).then((handle) => {
@@ -495,6 +511,35 @@ export class ProvingGroundScene {
         if (this.skyDomeMesh) this.skyDomeMesh.visible = false;
         this.scene.add(handle.mesh);
         this.physicalSky = handle;
+        handle.update(snapshot, 0, this.scene);
+
+        // Build Golden Line water material & ambient birds sharing the unified atmosphere
+        void createGoldenLineWaterMaterial(THREE, handle.atmosphere).then((waterHandle) => {
+          if (!waterHandle) return;
+          if (skyGen !== this.physicalSkyGen || !this.scene) {
+            waterHandle.dispose();
+            return;
+          }
+          this.goldenWater = waterHandle;
+          if (this.realWorldGroup) {
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            this.realWorldGroup.traverse((child: any) => {
+              if (child?.isMesh && child.userData?.isWater) {
+                child.material = waterHandle.material;
+              }
+            });
+          }
+        }).catch(() => undefined);
+
+        void createAmbientBirds(THREE, handle.atmosphere, quality, snapshot.sector.seed + 2718).then((birdsHandle) => {
+          if (!birdsHandle) return;
+          if (skyGen !== this.physicalSkyGen || !this.scene) {
+            birdsHandle.dispose();
+            return;
+          }
+          this.scene.add(birdsHandle.mesh);
+          this.ambientBirds = birdsHandle;
+        }).catch(() => undefined);
       }).catch(() => undefined);
     }
 
@@ -528,8 +573,8 @@ export class ProvingGroundScene {
     this.firingLineBaseY = terrainMath.getHeight(0, 4);
 
     // 1. Procedural Terrain covering proving ground (420m wide x 960m deep)
-    const segX = quality === 'LOW' ? 56 : 84;
-    const segZ = quality === 'LOW' ? 90 : 140;
+    const segX = quality === 'LOW' ? 48 : quality === 'MEDIUM' ? 64 : 84;
+    const segZ = quality === 'LOW' ? 76 : quality === 'MEDIUM' ? 104 : 140;
     const geo = new THREE.PlaneGeometry(420, 960, segX, segZ);
     geo.rotateX(-Math.PI / 2);
     geo.translate(0, 0, -400);
@@ -810,24 +855,31 @@ export class ProvingGroundScene {
     const steelMat = this.pbrFactory.createMaterial('gunmetal_anodized', { repeatX: 2, repeatY: 2 });
 
     const loadPhotoMat = (prefix: string, rx: number, ry: number, fallbackPreset: 'concrete_pad' | 'gravel_corridor') => {
-      if (typeof window === 'undefined' || !THREE.TextureLoader) {
+      const map = getCachedPbrTexture(THREE, `/textures/pbr/${prefix}_diff.jpg`, {
+        isColor: true,
+        repeatX: rx,
+        repeatY: ry,
+        anisotropy: 4,
+      });
+      if (!map) {
         return this.pbrFactory.createMaterial(fallbackPreset, { repeatX: rx, repeatY: ry });
       }
-      const loader = new THREE.TextureLoader();
-      const map = loader.load(`/textures/pbr/${prefix}_diff.jpg`);
-      const nor = loader.load(`/textures/pbr/${prefix}_nor.jpg`);
-      const rgh = loader.load(`/textures/pbr/${prefix}_rough.jpg`);
-      for (const t of [map, nor, rgh]) {
-        t.wrapS = THREE.RepeatWrapping;
-        t.wrapT = THREE.RepeatWrapping;
-        t.repeat.set(rx, ry);
-        t.anisotropy = 8;
-      }
-      if (THREE.SRGBColorSpace !== undefined) map.colorSpace = THREE.SRGBColorSpace;
+      const nor = getCachedPbrTexture(THREE, `/textures/pbr/${prefix}_nor.jpg`, {
+        isColor: false,
+        repeatX: rx,
+        repeatY: ry,
+        anisotropy: 4,
+      });
+      const rgh = getCachedPbrTexture(THREE, `/textures/pbr/${prefix}_rough.jpg`, {
+        isColor: false,
+        repeatX: rx,
+        repeatY: ry,
+        anisotropy: 4,
+      });
       return new THREE.MeshStandardMaterial({
         map,
-        normalMap: nor,
-        roughnessMap: rgh,
+        normalMap: nor ?? undefined,
+        roughnessMap: rgh ?? undefined,
         roughness: 0.92,
         metalness: 0.02,
       });
@@ -1774,6 +1826,12 @@ export class ProvingGroundScene {
     this.terrainShader?.update(snapshot, dt);
     this.weatheredCover?.update(snapshot);
     this.physicalSky?.update(snapshot, dt, this.scene);
+    this.goldenWater?.update(snapshot, dt);
+    this.ambientBirds?.update(snapshot, dt, this.camera, this.terrainMathRef);
+    if (this.physicalSky) {
+      const h = typeof window !== 'undefined' ? window.innerHeight : 900;
+      this.physicalSky.atmosphere.follow(this.camera.position, this.camera, h);
+    }
     this.syncWeaponModel(snapshot);
 
     // Live Blackbody Thermal Barrel & Suppressor Glow (driven by Two-Node Thermodynamics)
@@ -2467,21 +2525,24 @@ export class ProvingGroundScene {
     root.add(body);
 
     const isAtv = v.specId === 'veh_recon_atv';
-    let metalDiff = undefined;
-    let metalNor = undefined;
-    let metalRough = undefined;
-    if (typeof window !== 'undefined' && THREE.TextureLoader) {
-      const loader = new THREE.TextureLoader();
-      metalDiff = loader.load('/textures/pbr/rusty_metal_02_diff.jpg');
-      metalNor = loader.load('/textures/pbr/rusty_metal_02_nor.jpg');
-      metalRough = loader.load('/textures/pbr/rusty_metal_02_rough.jpg');
-      for (const t of [metalDiff, metalNor, metalRough]) {
-        t.wrapS = THREE.RepeatWrapping;
-        t.wrapT = THREE.RepeatWrapping;
-        t.repeat.set(2.5, 2.5);
-      }
-      if (THREE.SRGBColorSpace !== undefined) metalDiff.colorSpace = THREE.SRGBColorSpace;
-    }
+    const metalDiff = getCachedPbrTexture(THREE, '/textures/pbr/rusty_metal_02_diff.jpg', {
+      isColor: true,
+      repeatX: 2.5,
+      repeatY: 2.5,
+      anisotropy: 4,
+    });
+    const metalNor = getCachedPbrTexture(THREE, '/textures/pbr/rusty_metal_02_nor.jpg', {
+      isColor: false,
+      repeatX: 2.5,
+      repeatY: 2.5,
+      anisotropy: 4,
+    });
+    const metalRough = getCachedPbrTexture(THREE, '/textures/pbr/rusty_metal_02_rough.jpg', {
+      isColor: false,
+      repeatX: 2.5,
+      repeatY: 2.5,
+      anisotropy: 4,
+    });
 
     const hullMat = new THREE.MeshStandardMaterial({
       color: isAtv ? 0x9b8b68 : 0x636e52, // weathered NATO CARC olive / desert FDE multiplied onto metal grime
@@ -2793,6 +2854,13 @@ export class ProvingGroundScene {
     this.weatherableCoverMeshes = [];
     this.terrainShaderGen++;
     this.physicalSkyGen++;
+    if (this.ambientBirds) {
+      this.scene.remove(this.ambientBirds.mesh);
+      this.ambientBirds.dispose();
+      this.ambientBirds = null;
+    }
+    this.goldenWater?.dispose();
+    this.goldenWater = null;
     if (this.physicalSky) {
       this.scene.remove(this.physicalSky.mesh);
       this.physicalSky.dispose();

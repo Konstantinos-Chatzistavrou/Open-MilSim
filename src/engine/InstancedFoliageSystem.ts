@@ -8,8 +8,13 @@
 import type { SimSnapshot } from '../core/types';
 import type { UWorldTerrainMath } from '../core/UWorldTerrainMath';
 import type { GraphicsQuality } from './WebGPURendererAdapter';
+import { getCachedPbrTexture } from './PbrAssetCache';
+import { getGoldenLineNoiseTextures, makeCoverageTexture } from './GoldenLineNoise';
+import { createThinFoliageMaterial } from './GoldenLineMaterials';
 
 const DEG_TO_RAD = Math.PI / 180;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const botanicalTextureCache = new Map<string, any>();
 
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
@@ -28,7 +33,9 @@ function mulberry32(seed: number): () => number {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function createBotanicalFoliageTexture(THREE: any, style: 'broadleaf' | 'pine' | 'scrub'): any {
   if (typeof document === 'undefined') return null;
-  const size = 512;
+  const cached = botanicalTextureCache.get(style);
+  if (cached) return cached;
+  const size = 384;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -141,10 +148,23 @@ export function createBotanicalFoliageTexture(THREE: any, style: 'broadleaf' | '
     }
   }
 
-  const tex = new THREE.CanvasTexture(canvas);
-  if (THREE.SRGBColorSpace !== undefined) tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  tex.needsUpdate = true;
+  const img = ctx.getImageData(0, 0, size, size);
+  const rgba = new Uint8Array(img.data.buffer.slice(0));
+  const tex = makeCoverageTexture(
+    THREE,
+    rgba,
+    size,
+    size,
+    [{ x: 0, y: 0, w: size, h: size }],
+    {
+      levels: 7,
+      cutoff: style === 'scrub' ? 0.40 : 0.42,
+      anisotropy: 4,
+      colorSpace: THREE.SRGBColorSpace,
+      wrap: false,
+    },
+  );
+  botanicalTextureCache.set(style, tex);
   return tex;
 }
 
@@ -237,18 +257,9 @@ export function buildRealisticTreeGeometries(THREE: any, isPine: boolean): { tru
     tilt: number,
   ) => {
     for (let k = 0; k < 2; k++) {
-      const plane = new THREE.PlaneGeometry(cardW, cardH, 2, 2);
-      // Gently dome each foliage card so it catches 3D directional sunlight naturally
-      const pos = plane.attributes.position;
-      for (let i = 0; i < pos.count; i++) {
-        const px = pos.getX(i);
-        const py = pos.getY(i);
-        const arch = -0.18 * ((px * px) / (cardW * cardW + 0.01) + (py * py) / (cardH * cardH + 0.01));
-        pos.setZ(i, arch);
-      }
-      plane.computeVertexNormals();
+      const plane = new THREE.PlaneGeometry(cardW, cardH, 1, 1);
       dummy.position.set(cx, cy, cz);
-      dummy.rotation.set(tilt * (k === 0 ? 1 : -0.7), yaw + k * (Math.PI * 0.52), (k === 0 ? 0.14 : -0.14));
+      dummy.rotation.set(tilt * (k === 0 ? 1 : -0.7), yaw + k * (Math.PI * 0.52), k === 0 ? 0.14 : -0.14);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       canopyParts.push({ geo: plane, matrix: dummy.matrix.clone() });
@@ -330,9 +341,9 @@ export function buildRealisticTreeGeometries(THREE: any, isPine: boolean): { tru
 function buildRealisticBushGeometry(THREE: any): any {
   const parts: Array<{ geo: any; matrix: any }> = [];
   const dummy = new THREE.Object3D();
-  for (let i = 0; i < 4; i++) {
-    const ang = (i / 4) * Math.PI + (i % 2) * 0.2;
-    const plane = new THREE.PlaneGeometry(1.75, 1.25, 2, 2);
+  for (let i = 0; i < 3; i++) {
+    const ang = (i / 3) * Math.PI + (i % 2) * 0.2;
+    const plane = new THREE.PlaneGeometry(1.75, 1.25, 1, 1);
     dummy.position.set(Math.cos(ang) * 0.12, 0.58, Math.sin(ang) * 0.12);
     dummy.rotation.set(0.18 * (i % 2 === 0 ? 1 : -1), ang, 0);
     dummy.scale.set(1, 1, 1);
@@ -383,34 +394,34 @@ export class InstancedFoliageSystem {
       snapshot.sector.latDeg > 52 ||
       snapshot.sector.id === 'boreal_bog' ||
       snapshot.sector.id === 'alpine_ridge';
-    const treeCount = quality === 'HIGH' ? 320 : quality === 'MEDIUM' ? 190 : 80;
-    const bushCount = quality === 'HIGH' ? 340 : quality === 'MEDIUM' ? 180 : 60;
+    const treeCount = quality === 'HIGH' ? 210 : quality === 'MEDIUM' ? 115 : 55;
+    const bushCount = quality === 'HIGH' ? 200 : quality === 'MEDIUM' ? 110 : 45;
 
     const { trunkGeo, canopyGeo } = buildRealisticTreeGeometries(THREE, isNordic);
     const bushGeo = buildRealisticBushGeometry(THREE);
 
-    // Load real Poly Haven CC0 photogrammetry bark PBR textures
-    let barkMap = null;
-    let barkNor = null;
-    let barkRough = null;
-    if (typeof window !== 'undefined' && THREE.TextureLoader) {
-      const loader = new THREE.TextureLoader();
-      barkMap = loader.load('/textures/pbr/bark_brown_01_diff.jpg');
-      barkNor = loader.load('/textures/pbr/bark_brown_01_nor.jpg');
-      barkRough = loader.load('/textures/pbr/bark_brown_01_rough.jpg');
-      for (const t of [barkMap, barkNor, barkRough]) {
-        t.wrapS = THREE.RepeatWrapping;
-        t.wrapT = THREE.RepeatWrapping;
-        t.repeat.set(2, 4);
-      }
-      if (THREE.SRGBColorSpace !== undefined) barkMap.colorSpace = THREE.SRGBColorSpace;
-      this.ownedTextures.push(barkMap, barkNor, barkRough);
-    }
+    // Load cached Poly Haven CC0 photogrammetry bark PBR textures
+    const barkMap = getCachedPbrTexture(THREE, '/textures/pbr/bark_brown_01_diff.jpg', {
+      isColor: true,
+      repeatX: 2,
+      repeatY: 4,
+      anisotropy: 2,
+    });
+    const barkNor = getCachedPbrTexture(THREE, '/textures/pbr/bark_brown_01_nor.jpg', {
+      isColor: false,
+      repeatX: 2,
+      repeatY: 4,
+      anisotropy: 2,
+    });
+    const barkRough = getCachedPbrTexture(THREE, '/textures/pbr/bark_brown_01_rough.jpg', {
+      isColor: false,
+      repeatX: 2,
+      repeatY: 4,
+      anisotropy: 2,
+    });
 
     const leafTex = createBotanicalFoliageTexture(THREE, isNordic ? 'pine' : 'broadleaf');
     const scrubTex = createBotanicalFoliageTexture(THREE, 'scrub');
-    if (leafTex) this.ownedTextures.push(leafTex);
-    if (scrubTex) this.ownedTextures.push(scrubTex);
 
     const trunkMat = new THREE.MeshStandardMaterial({
       color: barkMap ? 0xc8beb0 : isNordic ? 0x3b2d22 : 0x4a3d31,
@@ -440,7 +451,7 @@ export class InstancedFoliageSystem {
           return;
         }
 
-        const { positionLocal, positionWorld, uniform, sin, vec3, max } = TSL;
+        const { positionLocal, positionWorld, uniform, sin, vec2, vec3, max, texture, clamp, dot } = TSL;
         const uTime = uniform(0);
         const uWindX = uniform(0.6);
         const uWindZ = uniform(0.2);
@@ -448,29 +459,58 @@ export class InstancedFoliageSystem {
         this.uWindX = uWindX;
         this.uWindZ = uWindZ;
 
-        const swayPhase = positionWorld.x.mul(0.09).add(positionWorld.z.mul(0.08)).add(uTime.mul(1.85));
-        const swayWave = sin(swayPhase).mul(0.55).add(0.45);
+        // Golden Line multi-scale gust wind field
+        const glNoise = getGoldenLineNoiseTextures(THREE);
+        const noiseTex = texture(glNoise.noise);
+        const windVec = vec2(uWindX, uWindZ);
+        const drift = windVec.mul(uTime);
+        const gustA = noiseTex.sample(positionWorld.xz.sub(drift.mul(3.8)).div(128.0)).g;
+        const gustB = noiseTex.sample(positionWorld.xz.sub(drift.mul(6.0)).div(32.0).add(vec2(0.29, 0.53))).g;
+        const gust = clamp(gustA.mul(0.72).add(gustB.mul(0.28)).sub(0.32).mul(2.3), 0.0, 1.0);
+        const swell = sin(dot(positionWorld.xz, windVec).mul(0.25).sub(uTime.mul(1.85))).mul(0.35).add(0.65);
+        const swayWave = gust.mul(0.75).add(0.25).mul(swell);
 
-        canopyMat = new THREE.MeshStandardNodeMaterial({
-          map: leafTex ?? undefined,
-          alphaTest: 0.42,
-          side: THREE.DoubleSide,
-          roughness: 0.86,
-          metalness: 0.0,
-        });
-        const crownWeight = max(positionLocal.y.sub(2.0), 0).mul(0.055);
+        // Golden Line ThinMaterial: backlit sunlit leaf transmission + suppressed grazing sheen
+        canopyMat = createThinFoliageMaterial(
+          THREE,
+          TSL,
+          {
+            transmit: isNordic ? vec3(0.20, 0.28, 0.14) : vec3(0.34, 0.38, 0.14),
+            wrap: 0.20,
+            specular: 0.12,
+            skySheen: 0.16,
+          },
+          {
+            map: leafTex ?? undefined,
+            alphaTest: 0.42,
+            side: THREE.DoubleSide,
+            roughness: 0.86,
+            metalness: 0.0,
+          },
+        );
+        const crownWeight = max(positionLocal.y.sub(2.0), 0).mul(0.062);
         canopyMat.positionNode = positionLocal.add(
           vec3(uWindX.mul(swayWave).mul(crownWeight), 0, uWindZ.mul(swayWave).mul(crownWeight)),
         );
 
-        bushMat = new THREE.MeshStandardNodeMaterial({
-          map: scrubTex ?? undefined,
-          alphaTest: 0.40,
-          side: THREE.DoubleSide,
-          roughness: 0.90,
-          metalness: 0.0,
-        });
-        const bushWeight = max(positionLocal.y, 0).mul(0.075);
+        bushMat = createThinFoliageMaterial(
+          THREE,
+          TSL,
+          {
+            transmit: vec3(0.36, 0.34, 0.15),
+            wrap: 0.22,
+            specular: 0.10,
+            skySheen: 0.15,
+          },
+          {
+            map: scrubTex ?? undefined,
+            alphaTest: 0.40,
+            side: THREE.DoubleSide,
+            roughness: 0.90,
+            metalness: 0.0,
+          },
+        );
+        const bushWeight = max(positionLocal.y, 0).mul(0.082);
         bushMat.positionNode = positionLocal.add(
           vec3(uWindX.mul(swayWave).mul(bushWeight), 0, uWindZ.mul(swayWave).mul(bushWeight)),
         );
@@ -523,7 +563,8 @@ export class InstancedFoliageSystem {
       mesh.receiveShadow = true;
     }
     trunkMesh.castShadow = castShadows;
-    canopyMesh.castShadow = castShadows;
+    // Alpha-tested canopy shadows are only paid on HIGH; trunks still ground trees cleanly on MEDIUM
+    canopyMesh.castShadow = quality === 'HIGH';
     bushMesh.castShadow = false;
 
     let rngState = (snapshot.sector.seed * 2246822519 + 3266489917) >>> 0 || 9001;

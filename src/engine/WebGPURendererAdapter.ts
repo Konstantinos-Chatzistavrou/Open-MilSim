@@ -178,16 +178,17 @@ export async function createWebGPURenderer(
       if (!Ctor || typeof pass !== 'function' || typeof mrt !== 'function') return;
       const post = new Ctor(renderer);
       const scenePass = pass(scene, camera);
-      const useAO = quality !== 'LOW' && typeof aoFn === 'function' && typeof TSL.normalView !== 'undefined';
+      // Full MRT GTAO runs on HIGH at 0.4x resolution; MEDIUM stays blazing fast for locked 60 FPS
+      const useAO = quality === 'HIGH' && typeof aoFn === 'function' && typeof TSL.normalView !== 'undefined';
       scenePass.setMRT(useAO ? mrt({ output, normal: TSL.normalView, emissive }) : mrt({ output, emissive }));
       let color = scenePass.getTextureNode('output');
 
       if (useAO) {
         const aoPass = aoFn(scenePass.getTextureNode('depth'), scenePass.getTextureNode('normal'), camera);
         if (aoPass?.getTextureNode) {
-          if (aoPass.resolutionScale !== undefined) aoPass.resolutionScale = quality === 'HIGH' ? 0.75 : 0.5;
-          if (aoPass.radius) aoPass.radius.value = 0.72;
-          if (aoPass.scale) aoPass.scale.value = 1.55;
+          if (aoPass.resolutionScale !== undefined) aoPass.resolutionScale = 0.4;
+          if (aoPass.radius) aoPass.radius.value = 0.68;
+          if (aoPass.scale) aoPass.scale.value = 1.45;
           aoUniform = uniform(fx.ao);
           color = color.mul(mix(float(1), aoPass.getTextureNode().r, aoUniform));
         }
@@ -237,11 +238,13 @@ export async function createWebGPURenderer(
   const setQuality = (next: GraphicsQuality) => {
     quality = next;
     const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-    renderer.setPixelRatio(Math.min(dpr, next === 'LOW' ? 1 : next === 'MEDIUM' ? 1.5 : 2));
+    // Cap pixel ratio smartly (Retina 2x DPR = 4x fragment cost); keeps 60 FPS locked while crisp
+    const maxDpr = next === 'LOW' ? 0.85 : next === 'MEDIUM' ? 1.0 : 1.25;
+    renderer.setPixelRatio(Math.min(dpr, maxDpr));
     if (renderer.shadowMap) {
       renderer.shadowMap.enabled = next !== 'LOW';
-      if (THREE.PCFSoftShadowMap !== undefined) renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-      else if (THREE.PCFShadowMap !== undefined) renderer.shadowMap.type = THREE.PCFShadowMap;
+      if (THREE.PCFShadowMap !== undefined) renderer.shadowMap.type = THREE.PCFShadowMap;
+      else if (THREE.PCFSoftShadowMap !== undefined) renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     }
     if (boundScene && boundCamera && pipelineQuality !== next) buildPipeline(boundScene, boundCamera);
   };

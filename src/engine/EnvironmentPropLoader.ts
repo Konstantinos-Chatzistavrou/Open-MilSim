@@ -1,8 +1,8 @@
 // ============================================================================
-// LAYER 3A: EnvironmentPropLoader (Poly Haven CC0 Photogrammetry Props)
+// LAYER 3A: EnvironmentPropLoader (GPU-Instanced Poly Haven CC0 Props)
 // Loads real photogrammetry CC0 3D GLTF models (concrete_road_barrier,
-// old_military_crate, ammo_box, Barrel_01, boulder_01, shrub_01) and places
-// them cleanly across the proving ground firing line, vehicle pad, and ridges.
+// old_military_crate, ammo_box, Barrel_01, boulder_01, shrub_01) and renders
+// every repeated asset via THREE.InstancedMesh (1 draw call per mesh part).
 // ============================================================================
 import type { UWorldTerrainMath } from '../core/UWorldTerrainMath';
 import type { GraphicsQuality } from './WebGPURendererAdapter';
@@ -15,6 +15,15 @@ interface PropPlacement {
   yOffset?: number;
 }
 
+interface ExtractedMeshPart {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  geometry: any;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  material: any;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  localMatrix: any;
+}
+
 export class EnvironmentPropLoader {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private readonly THREE: any;
@@ -24,8 +33,7 @@ export class EnvironmentPropLoader {
   private group: any = null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private gltfLoaderPromise: Promise<any> | null = null;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private prototypeCache = new Map<string, any>();
+  private partCache = new Map<string, ExtractedMeshPart[]>();
   private buildGen = 0;
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -44,11 +52,10 @@ export class EnvironmentPropLoader {
     return this.gltfLoaderPromise;
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private async loadPrototype(assetName: string): Promise<any | null> {
+  private async loadParts(assetName: string): Promise<ExtractedMeshPart[] | null> {
     if (typeof window === 'undefined') return null;
-    if (this.prototypeCache.has(assetName)) {
-      return this.prototypeCache.get(assetName);
+    if (this.partCache.has(assetName)) {
+      return this.partCache.get(assetName) ?? null;
     }
     try {
       const loader = await this.getLoader();
@@ -59,15 +66,21 @@ export class EnvironmentPropLoader {
       });
       if (!gltf?.scene) return null;
       const root = gltf.scene;
+      root.updateMatrixWorld(true);
+      const parts: ExtractedMeshPart[] = [];
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       root.traverse((obj: any) => {
-        if (obj.isMesh) {
-          obj.castShadow = true;
-          obj.receiveShadow = true;
+        if (obj.isMesh && obj.geometry && obj.material) {
+          parts.push({
+            geometry: obj.geometry,
+            material: obj.material,
+            localMatrix: obj.matrixWorld.clone(),
+          });
         }
       });
-      this.prototypeCache.set(assetName, root);
-      return root;
+      if (parts.length === 0) return null;
+      this.partCache.set(assetName, parts);
+      return parts;
     } catch {
       return null;
     }
@@ -82,10 +95,10 @@ export class EnvironmentPropLoader {
     const container = new THREE.Group();
     container.name = 'photogrammetry_env_props';
 
-    const specs: Array<{ asset: string; placements: PropPlacement[] }> = [
-      // Concrete Jersey barriers flanking the firing line and vehicle staging pad
+    const specs: Array<{ asset: string; castShadow: boolean; placements: PropPlacement[] }> = [
       {
         asset: 'concrete_road_barrier',
+        castShadow: quality !== 'LOW',
         placements: [
           { x: -16.2, z: 3.5, yaw: Math.PI * 0.5, scale: 1.0 },
           { x: -16.2, z: -0.5, yaw: Math.PI * 0.5, scale: 1.0 },
@@ -97,9 +110,9 @@ export class EnvironmentPropLoader {
           { x: 13.5, z: -22.0, yaw: -0.22, scale: 1.0 },
         ],
       },
-      // Military crates beside shooting benches & shelter
       {
         asset: 'old_military_crate',
+        castShadow: quality !== 'LOW',
         placements: [
           { x: -5.4, z: 2.8, yaw: 0.18, scale: 1.15 },
           { x: 5.8, z: 3.1, yaw: -0.32, scale: 1.1 },
@@ -107,9 +120,9 @@ export class EnvironmentPropLoader {
           { x: 10.6, z: 4.2, yaw: -1.15, scale: 1.15 },
         ],
       },
-      // Ammo boxes resting near shooting stations
       {
         asset: 'ammo_box',
+        castShadow: quality !== 'LOW',
         placements: [
           { x: -2.0, z: 2.15, yaw: 0.42, scale: 1.0, yOffset: 0.92 },
           { x: 3.0, z: 2.22, yaw: -0.38, scale: 1.0, yOffset: 0.92 },
@@ -117,9 +130,9 @@ export class EnvironmentPropLoader {
           { x: -5.2, z: 2.8, yaw: 0.85, scale: 1.0, yOffset: 0.48 },
         ],
       },
-      // Weathered steel drums at range flank & vehicle apron
       {
         asset: 'Barrel_01',
+        castShadow: quality !== 'LOW',
         placements: [
           { x: -14.2, z: 6.2, yaw: 0.4, scale: 1.0 },
           { x: -13.3, z: 6.5, yaw: 2.1, scale: 1.0 },
@@ -130,56 +143,71 @@ export class EnvironmentPropLoader {
       },
     ];
 
-    // Seeded photogrammetry boulders & shrubs flanking the firing corridor and hills
     let rng = (seed * 1664525 + 1013904223) >>> 0 || 4242;
     const rand = () => {
       rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
       return rng / 4294967296;
     };
 
-    const boulderCount = quality === 'HIGH' ? 28 : quality === 'MEDIUM' ? 18 : 8;
+    const boulderCount = quality === 'HIGH' ? 20 : quality === 'MEDIUM' ? 12 : 6;
     const boulderPlacements: PropPlacement[] = [];
     for (let i = 0; i < boulderCount; i++) {
       const side = i % 2 === 0 ? -1 : 1;
-      const x = side * (19 + Math.pow(rand(), 0.85) * 75);
-      const z = 14 - rand() * 195;
+      const x = side * (19 + Math.pow(rand(), 0.85) * 68);
+      const z = 14 - rand() * 165;
       boulderPlacements.push({
         x,
         z,
         yaw: rand() * Math.PI * 2,
-        scale: 0.75 + rand() * 1.65,
+        scale: 0.8 + rand() * 1.5,
         yOffset: -0.18,
       });
     }
-    specs.push({ asset: 'boulder_01', placements: boulderPlacements });
+    specs.push({ asset: 'boulder_01', castShadow: false, placements: boulderPlacements });
 
-    const shrubCount = quality === 'HIGH' ? 32 : quality === 'MEDIUM' ? 20 : 8;
+    const shrubCount = quality === 'HIGH' ? 14 : quality === 'MEDIUM' ? 8 : 4;
     const shrubPlacements: PropPlacement[] = [];
     for (let i = 0; i < shrubCount; i++) {
       const side = i % 2 === 0 ? -1 : 1;
-      const x = side * (17.5 + Math.pow(rand(), 1.1) * 58);
-      const z = 18 - rand() * 145;
+      const x = side * (17.5 + Math.pow(rand(), 1.1) * 44);
+      const z = 16 - rand() * 115;
       shrubPlacements.push({
         x,
         z,
         yaw: rand() * Math.PI * 2,
-        scale: 0.85 + rand() * 1.15,
+        scale: 0.9 + rand() * 1.05,
         yOffset: -0.05,
       });
     }
-    specs.push({ asset: 'shrub_01', placements: shrubPlacements });
+    specs.push({ asset: 'shrub_01', castShadow: false, placements: shrubPlacements });
+
+    const dummy = new THREE.Object3D();
+    const instMatrix = new THREE.Matrix4();
 
     await Promise.all(
-      specs.map(async ({ asset, placements }) => {
-        const proto = await this.loadPrototype(asset);
-        if (!proto || gen !== this.buildGen) return;
-        for (const p of placements) {
-          const inst = proto.clone(true);
-          const y = terrain.getHeight(p.x, p.z) + (p.yOffset ?? 0);
-          inst.position.set(p.x, y, p.z);
-          inst.rotation.y = p.yaw;
-          inst.scale.setScalar(p.scale);
-          container.add(inst);
+      specs.map(async ({ asset, castShadow, placements }) => {
+        if (placements.length === 0) return;
+        const parts = await this.loadParts(asset);
+        if (!parts || gen !== this.buildGen) return;
+
+        for (const part of parts) {
+          const imesh = new THREE.InstancedMesh(part.geometry, part.material, placements.length);
+          imesh.castShadow = castShadow;
+          imesh.receiveShadow = true;
+          imesh.frustumCulled = false;
+
+          for (let i = 0; i < placements.length; i++) {
+            const p = placements[i];
+            const y = terrain.getHeight(p.x, p.z) + (p.yOffset ?? 0);
+            dummy.position.set(p.x, y, p.z);
+            dummy.rotation.set(0, p.yaw, 0);
+            dummy.scale.setScalar(p.scale);
+            dummy.updateMatrix();
+            instMatrix.multiplyMatrices(dummy.matrix, part.localMatrix);
+            imesh.setMatrixAt(i, instMatrix);
+          }
+          imesh.instanceMatrix.needsUpdate = true;
+          container.add(imesh);
         }
       }),
     );
@@ -199,7 +227,7 @@ export class EnvironmentPropLoader {
   public dispose(): void {
     this.buildGen++;
     this.clear();
-    this.prototypeCache.clear();
+    this.partCache.clear();
     this.gltfLoaderPromise = null;
   }
 }

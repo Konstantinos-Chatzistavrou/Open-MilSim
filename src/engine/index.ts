@@ -17,3 +17,7 @@ export * from './ProceduralCoverWeatheringShader';
 export * from './BallisticQualificationSystem';
 export * from './FirstPersonBodyPresenceSystem';
 export * from './TacticalFoleyAndTinnitusAudio';
+export * from './GoldenLineNoise';
+export * from './GoldenLineMaterials';
+export * from './GoldenLineWater';
+export * from './AmbientBirdsSystem';

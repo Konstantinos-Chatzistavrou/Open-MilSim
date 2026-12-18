@@ -47,6 +47,7 @@ export interface XpToastItem {
 export interface TacticalHUDProps {
   snapshot: SimSnapshot;
   backendLabel: string;
+  liveFps?: number;
   pointerLocked: boolean;
   feedMessages: Array<{ id: number; text: string; tone: 'info' | 'hit' | 'warn' | 'qual' }>;
   xpFeed?: XpToastItem[];
@@ -110,6 +111,7 @@ async function safeToggleDocumentFullscreen(): Promise<void> {
 export const TacticalHUD: React.FC<TacticalHUDProps> = ({
   snapshot,
   backendLabel,
+  liveFps,
   pointerLocked,
   feedMessages,
   xpFeed = [],
@@ -607,8 +609,21 @@ export const TacticalHUD: React.FC<TacticalHUDProps> = ({
         {/* Subtle UE 5.8 Transform Line (hidden on < sm or when minimalHud is enabled) */}
         {!minimalHud && (
           <div className="hidden sm:block mil-panel px-2.5 py-1.5 text-[10px] tabular-nums">
-            <div className="flex items-center justify-between text-[9px] uppercase tracking-[0.14em] text-[#9aa396]">
+            <div className="flex items-center justify-between gap-2 text-[9px] uppercase tracking-[0.14em] text-[#9aa396]">
               <span className="truncate">{backendLabel}</span>
+              {typeof liveFps === 'number' && (
+                <span
+                  className={
+                    liveFps >= 55
+                      ? 'text-[#84cc16] font-bold shrink-0'
+                      : liveFps >= 35
+                        ? 'text-[#d99b26] font-bold shrink-0'
+                        : 'text-[#ef4444] font-bold shrink-0'
+                  }
+                >
+                  {liveFps} FPS
+                </span>
+              )}
               <span className="text-[#73885c] shrink-0">UE5.8 Z-UP</span>
             </div>
             <div className="mt-0.5 flex items-center justify-between text-[10px] text-[#e6e8e3]/85">

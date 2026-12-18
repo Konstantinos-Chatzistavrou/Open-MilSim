@@ -6,6 +6,7 @@
 // ============================================================================
 
 import type { SimSnapshot } from '../core/types';
+import { getCachedPbrTexture } from './PbrAssetCache';
 
 export interface WeatheredMaterialHandle {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -40,23 +41,14 @@ export async function createWeatheredCoverMaterials(
       texture,
     } = TSL;
 
-    const loadedTextures: Array<{ dispose?: () => void }> = [];
-    const loadTex = (url: string, isColor: boolean) => {
-      if (typeof window === 'undefined' || !THREE.TextureLoader) return null;
-      const tex = new THREE.TextureLoader().load(url);
-      tex.wrapS = THREE.RepeatWrapping;
-      tex.wrapT = THREE.RepeatWrapping;
-      tex.anisotropy = 8;
-      if (isColor && THREE.SRGBColorSpace !== undefined) tex.colorSpace = THREE.SRGBColorSpace;
-      loadedTextures.push(tex);
-      return tex;
-    };
+    const loadTex = (url: string, isColor: boolean, repeatX = 1, repeatY = 1) =>
+      getCachedPbrTexture(THREE, url, { isColor, repeatX, repeatY, anisotropy: 4 });
 
     const concDiff = loadTex('/textures/pbr/brushed_concrete_diff.jpg', true);
-    const concNor = loadTex('/textures/pbr/brushed_concrete_nor.jpg', false);
+    const concNor = loadTex('/textures/pbr/brushed_concrete_nor.jpg', false, 6, 3);
     const concRough = loadTex('/textures/pbr/brushed_concrete_rough.jpg', false);
     const steelDiff = loadTex('/textures/pbr/rusty_metal_02_diff.jpg', true);
-    const steelNor = loadTex('/textures/pbr/rusty_metal_02_nor.jpg', false);
+    const steelNor = loadTex('/textures/pbr/rusty_metal_02_nor.jpg', false, 4, 4);
     const steelRoughTex = loadTex('/textures/pbr/rusty_metal_02_rough.jpg', false);
 
     const uWetness = uniform(0.0);
@@ -140,7 +132,6 @@ export async function createWeatheredCoverMaterials(
     const dispose = () => {
       concreteMat.dispose?.();
       steelMat.dispose?.();
-      for (const t of loadedTextures) t.dispose?.();
     };
 
     return { concreteMat, steelMat, update, dispose };
