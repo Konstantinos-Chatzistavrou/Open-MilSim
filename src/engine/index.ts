@@ -21,3 +21,5 @@ export * from './GoldenLineNoise';
 export * from './GoldenLineMaterials';
 export * from './GoldenLineWater';
 export * from './AmbientBirdsSystem';
+export * from './AdditiveAnimationBlender';
+export * from './AdditiveWeaponRig';

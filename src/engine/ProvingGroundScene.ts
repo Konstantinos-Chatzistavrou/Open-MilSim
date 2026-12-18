@@ -34,6 +34,7 @@ import { TacticalOpticsAndLaserSystem, type TacticalLaserMode } from './Tactical
 import type { TacticalVisionMode } from './TacticalVisionNodes';
 import { WeaponAnimationController, type WeaponFoleyCue } from './WeaponAnimationController';
 import { ProceduralWeaponMotionSystem } from './ProceduralWeaponMotionSystem';
+import { AdditiveWeaponRig } from './AdditiveWeaponRig';
 import type { GraphicsQuality } from './WebGPURendererAdapter';
 
 export { ModelAssetLoader } from './ModelAssetLoader';
@@ -135,6 +136,7 @@ export class ProvingGroundScene {
   private readonly vfxSystem: BallisticVFXSystem;
   private readonly weaponFx: WeaponSurfaceFXSystem;
   private readonly weaponMotion = new ProceduralWeaponMotionSystem();
+  private readonly additiveWeaponRig: AdditiveWeaponRig;
   private readonly laserSystem: TacticalOpticsAndLaserSystem;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private realWorldGroup: any = null;
@@ -261,6 +263,7 @@ export class ProvingGroundScene {
     this.pbrFactory = new PBRTextureFactory(THREE);
     this.modelLoader = new ModelAssetLoader(THREE);
     this.weaponAnim = new WeaponAnimationController();
+    this.additiveWeaponRig = new AdditiveWeaponRig(THREE);
     this.realWorldBuilder = new RealWorldMapBuilder(THREE, this.pbrFactory);
     this.envSystem = new PhotorealEnvironmentSystem(THREE, this.scene, quality);
     this.volumetricAtmo = new VolumetricAtmosphereSystem(THREE, this.scene, quality);
@@ -1944,29 +1947,30 @@ export class ProvingGroundScene {
       const scopedOverlay = p.ads && optic.isScope;
       this.weaponRoot.visible = !scopedOverlay && !p.inVehicleId;
 
-      // Multi-stage weapon animation controller
+      // Multi-stage weapon animation controller + Three.js additive blending rig
       const animRes = this.weaponAnim.update(snapshot, events, dt);
       if (animRes.cues.length > 0) {
         emittedCues.push(...animRes.cues);
       }
       const pose = animRes.pose;
+      const addWpn = this.additiveWeaponRig.update(snapshot, events, dt);
 
       // Weapon receives full linear Z shoulder pushback, decoupled muzzle climb, turn inertia, stride bob, AND exact optic window ADS alignment
-      const targetVmX = (p.ads ? 0.0 : 0.20) + h.bobOffsetX + h.inertiaYawRad * 0.32 + pose.posOffset.x;
-      const targetVmY = (p.ads ? this.adsSightAlignY : -0.185) - h.bobOffsetY + h.inertiaPitchRad * 0.22 + pose.posOffset.y;
-      const targetVmZ = (p.ads ? -0.26 : -0.43) + h.weaponKickBackM + pose.posOffset.z;
+      const targetVmX = (p.ads ? 0.0 : 0.20) + h.bobOffsetX + h.inertiaYawRad * 0.32 + pose.posOffset.x + addWpn.posX;
+      const targetVmY = (p.ads ? this.adsSightAlignY : -0.185) - h.bobOffsetY + h.inertiaPitchRad * 0.22 + pose.posOffset.y + addWpn.posY;
+      const targetVmZ = (p.ads ? -0.26 : -0.43) + h.weaponKickBackM + pose.posOffset.z + addWpn.posZ;
 
       // Blend procedural offsets into the base pose before smoothing (never accumulate offsets).
       this.weaponRoot.position.x += (targetVmX + motion.posX - this.weaponRoot.position.x) * Math.min(1, dt * 20);
       this.weaponRoot.position.y += (targetVmY + motion.posY - this.weaponRoot.position.y) * Math.min(1, dt * 20);
       this.weaponRoot.position.z += (targetVmZ + motion.posZ - this.weaponRoot.position.z) * Math.min(1, dt * 26);
 
-      // Decoupled weapon pitch/yaw/roll + multi-stage animation rotation
+      // Decoupled weapon pitch/yaw/roll + multi-stage animation rotation + additive clip rotation
       const sightLagPitch = h.weaponPitchRad - h.cameraPitchRad;
       const sightLagYaw = h.weaponYawRad - h.cameraYawRad;
-      this.weaponRoot.rotation.x = sightLagPitch * 1.85 + h.inertiaPitchRad * 0.9 + pose.rotOffset.x;
-      this.weaponRoot.rotation.y = sightLagYaw * 1.45 + h.inertiaYawRad * 1.1 + pose.rotOffset.y;
-      this.weaponRoot.rotation.z = h.weaponRollRad * 0.85 - h.inertiaYawRad * 0.6 + pose.rotOffset.z;
+      this.weaponRoot.rotation.x = sightLagPitch * 1.85 + h.inertiaPitchRad * 0.9 + pose.rotOffset.x + addWpn.rotX;
+      this.weaponRoot.rotation.y = sightLagYaw * 1.45 + h.inertiaYawRad * 1.1 + pose.rotOffset.y + addWpn.rotY;
+      this.weaponRoot.rotation.z = h.weaponRollRad * 0.85 - h.inertiaYawRad * 0.6 + pose.rotOffset.z + addWpn.rotZ;
       this.weaponRoot.rotation.x += motion.rotX;
       this.weaponRoot.rotation.y += motion.rotY;
       this.weaponRoot.rotation.z += motion.rotZ;
@@ -2847,6 +2851,7 @@ export class ProvingGroundScene {
     this.decalBrassSystem.dispose();
     this.combatLighting.dispose();
     this.bodyPresence.dispose();
+    this.additiveWeaponRig.dispose();
     this.weatheredCoverGen++;
     for (const entry of this.weatherableCoverMeshes) entry.mesh.material = entry.originalMaterial;
     this.weatheredCover?.dispose();
